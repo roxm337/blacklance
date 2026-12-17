@@ -44,6 +44,7 @@ from .browser_crawl import BrowserCrawl
 from .parameter_discovery import ParameterDiscovery
 from .visual_recon import VisualRecon
 from .mobile_assets import MobileAssets
+from .mobsf_audit import MobSFMobileAudit
 from .social_osint import SocialOSINT
 from .git_exposure import GitExposure
 from .secret_validation import SecretValidation
@@ -469,6 +470,13 @@ MODULE_REGISTRY = {
         "detectability": "low",
         "depends_on": ["tech_detection"],
         "active": False,
+    },
+    "mobsf_audit": {
+        "class": MobSFMobileAudit,
+        "stage": 5,
+        "detectability": "low",
+        "depends_on": [],
+        "active": True,
     },
     "social_osint": {
         "class": SocialOSINT,

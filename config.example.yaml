@@ -766,6 +766,18 @@ modules:
     # shapes, so this is the real bound on request volume.
     max_targets: 0
 
+  mobsf_audit:
+    # Static APK/IPA analysis via MobSF's REST API (GPL-3.0, never linked).
+    # Only runs when an APK/IPA artifact is supplied; always delete_scan +
+    # removes the ephemeral container after the scan.
+    enabled: true
+    artifacts: []
+    base_url: ""              # empty = start/remove an ephemeral container
+    api_key: ""               # or MOBSF_API_KEY env; bare Authorization header
+    container_image: "opensecurity/mobile-security-framework-mobsf:latest"
+    scan_timeout: 900
+    start_container: true
+
   dns_takeover:
     # dnsReaper widens takeover signatures beyond the native provider table;
     # hits are candidates only and native classify_takeover_risk proves.
