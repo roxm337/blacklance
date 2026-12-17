@@ -131,6 +131,13 @@ llm:
   data_policy:
     mode: standard       # standard | redacted | local_only
 
+# TLS verification for target HTTP requests (aiohttp engine and curl
+# fallback). Default true. Set verify_tls: false for self-signed lab targets,
+# or point ca_bundle at a custom CA file to keep verification on.
+http:
+  verify_tls: true
+  ca_bundle: ""
+
 # Wall-clock ceiling for a single module, in seconds. A module that exceeds it
 # is recorded as `timeout` and the run continues. Without this the slowest
 # module decides how long the pipeline takes: `open_redirect` once ran for

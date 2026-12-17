@@ -33,6 +33,11 @@ _COOKIE_JAR: str | None = None
 _COOKIE_JARS: dict[tuple, str] = {}
 _HTTP_SESSION_HEADERS: dict[str, str] = {}
 _HTTP_AUTH_ORIGIN: tuple | None = None
+# TLS verification defaults: verify certificates. Config `http.verify_tls:
+# false` disables verification (self-signed lab targets); `http.ca_bundle`
+# points at a custom CA file.
+_HTTP_VERIFY_TLS = True
+_HTTP_CA_BUNDLE = ""
 
 # Headers that carry a credential. Stripped whenever a request is bound to a
 # named identity or explicitly marked sessionless, so the single legacy
@@ -74,9 +79,17 @@ def reset_cookie_jar():
 
 
 def configure_http_session(config: Optional[dict] = None):
-    """Configure headers/cookies applied to all wrapper HTTP requests."""
+    """Configure headers/cookies/TLS applied to all wrapper HTTP requests."""
     global _HTTP_SESSION_HEADERS, _HTTP_AUTH_ORIGIN
+    global _HTTP_VERIFY_TLS, _HTTP_CA_BUNDLE
     _HTTP_AUTH_ORIGIN = configured_origin(config or {})
+    http_cfg = (config or {}).get("http") or {}
+    if not isinstance(http_cfg, dict):
+        http_cfg = {}
+    _HTTP_VERIFY_TLS = http_cfg.get("verify_tls", True) is not False
+    _HTTP_CA_BUNDLE = str(http_cfg.get("ca_bundle") or "").strip()
+    if _engine is not None:
+        _engine.configure_tls(_HTTP_VERIFY_TLS, _HTTP_CA_BUNDLE)
     auth = (config or {}).get("auth", {}) or {}
     headers = {
         str(k): str(v)
@@ -358,7 +371,8 @@ def get_engine() -> HttpEngine:
     """Return the process-wide HTTP engine, creating it on first use."""
     global _engine
     if _engine is None:
-        _engine = HttpEngine()
+        _engine = HttpEngine(verify_tls=_HTTP_VERIFY_TLS,
+                             ca_bundle=_HTTP_CA_BUNDLE)
     return _engine
 
 
@@ -441,6 +455,10 @@ async def _curl_subprocess(url: str, method: str = "GET",
         return result
 
     cmd = ["curl", "-s", "--proto", "=http,https", "--max-time", str(timeout), "--connect-timeout", "5"]
+    if not _HTTP_VERIFY_TLS:
+        cmd.append("-k")
+    elif _HTTP_CA_BUNDLE:
+        cmd.extend(["--cacert", _HTTP_CA_BUNDLE])
 
     if use_cookies:
         cookie_jar = _get_cookie_jar(identity, url)

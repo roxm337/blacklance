@@ -186,6 +186,21 @@ class SettingsScreenMixin:
         module_form.addRow("Max empty modules", self.config_max_empty_spin)
         layout.addWidget(module_box)
 
+        tls_box = QGroupBox("HTTPS Verification")
+        tls_form = QFormLayout(tls_box)
+        tls_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        self.config_verify_tls_check = QCheckBox("Verify TLS certificates")
+        self.config_verify_tls_check.setChecked(True)
+        self.config_verify_tls_check.setToolTip(
+            "Off: accept self-signed/expired target certificates (lab targets). "
+            "On: verify certificates; use the CA bundle for a private CA."
+        )
+        self.http_ca_bundle_input = QLineEdit()
+        self.http_ca_bundle_input.setPlaceholderText("Optional custom CA bundle path")
+        tls_form.addRow("", self.config_verify_tls_check)
+        tls_form.addRow("CA bundle", self.http_ca_bundle_input)
+        layout.addWidget(tls_box)
+
         rate_box = QGroupBox("Rate Limits")
         rate_layout = QGridLayout(rate_box)
         rate_layout.addWidget(QLabel("Scope"), 0, 0)

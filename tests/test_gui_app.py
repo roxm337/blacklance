@@ -333,9 +333,12 @@ def test_gui_saves_toolchain_and_oob_settings(tmp_path):
     assert window.oob_mode_combo.currentData() == ""
     assert window.oob_enabled_check.isChecked()
     assert window.sqli_oast_check.isChecked()
+    assert window.config_verify_tls_check.isChecked()
 
     window.tools_backend_combo.setCurrentText("docker")
     window.tools_image_input.setText("osint-tools:test")
+    window.config_verify_tls_check.setChecked(False)
+    window.http_ca_bundle_input.setText("/tmp/ca.pem")
     window.oob_mode_combo.setCurrentIndex(window.oob_mode_combo.findData("public"))
     window.oob_enabled_check.setChecked(False)
     window.sqli_oast_check.setChecked(False)
@@ -346,6 +349,8 @@ def test_gui_saves_toolchain_and_oob_settings(tmp_path):
     assert saved["oob"]["mode"] == "public"
     assert saved["oob"]["enabled"] is False
     assert saved["modules"]["sqli_scan"]["oast"] is False
+    assert saved["http"]["verify_tls"] is False
+    assert saved["http"]["ca_bundle"] == "/tmp/ca.pem"
 
     # Reload reads everything back, including the image default fallback.
     window._load_settings_form()
@@ -354,6 +359,8 @@ def test_gui_saves_toolchain_and_oob_settings(tmp_path):
     assert window.oob_mode_combo.currentData() == "public"
     assert not window.oob_enabled_check.isChecked()
     assert not window.sqli_oast_check.isChecked()
+    assert not window.config_verify_tls_check.isChecked()
+    assert window.http_ca_bundle_input.text() == "/tmp/ca.pem"
 
     window.close()
     app.processEvents()

@@ -126,6 +126,7 @@ class HttpEngine:
         self,
         *,
         verify_tls: bool = True,
+        ca_bundle: str = "",
         max_body: int = DEFAULT_MAX_BODY,
         keepalive_timeout: float = DEFAULT_KEEPALIVE_TIMEOUT,
         user_agent: str = "osintAgent/1.0",
@@ -136,7 +137,8 @@ class HttpEngine:
                 "aiohttp is required for the async HTTP engine — "
                 "install it or keep using the curl fallback"
             )
-        self.verify_tls = verify_tls
+        self.verify_tls = bool(verify_tls)
+        self.ca_bundle = str(ca_bundle or "")
         self.max_body = max_body
         self.keepalive_timeout = keepalive_timeout
         self.user_agent = user_agent
@@ -179,7 +181,10 @@ class HttpEngine:
 
         ssl_ctx: Any
         if self.verify_tls:
-            ssl_ctx = ssl.create_default_context()
+            if self.ca_bundle:
+                ssl_ctx = ssl.create_default_context(cafile=self.ca_bundle)
+            else:
+                ssl_ctx = ssl.create_default_context()
         else:
             ssl_ctx = False  # aiohttp's sentinel for "do not verify"
 
@@ -278,6 +283,23 @@ class HttpEngine:
     async def _on_connection_create(self, _session, _ctx, _params) -> None:
         """A fresh TCP+TLS connection was established."""
         self.connections_opened += 1
+
+    def configure_tls(self, verify_tls: bool = True,
+                      ca_bundle: str = "") -> None:
+        """Apply TLS verification settings from config.
+
+        If the settings changed, drop the pooled connector/sessions so the
+        next request rebuilds its SSL context. Normally this runs before the
+        first request.
+        """
+        verify_tls = bool(verify_tls)
+        ca_bundle = str(ca_bundle or "")
+        if (verify_tls, ca_bundle) == (self.verify_tls, self.ca_bundle):
+            return
+        self.verify_tls = verify_tls
+        self.ca_bundle = ca_bundle
+        self._sessions = {}
+        self._connector = None
 
     async def close(self) -> None:
         """Release every session and the connection pool. Idempotent."""

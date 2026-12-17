@@ -1542,6 +1542,12 @@ class OrmScreenMixin:
             self.tools_backend_combo.setCurrentIndex(index if index >= 0 else 0)
             self.tools_image_input.setText(str(tools_cfg.get("image", "") or ""))
 
+        http_cfg = config.get("http", {}) if isinstance(config.get("http"), dict) else {}
+        if hasattr(self, "config_verify_tls_check"):
+            self.config_verify_tls_check.setChecked(
+                http_cfg.get("verify_tls", True) is not False)
+            self.http_ca_bundle_input.setText(str(http_cfg.get("ca_bundle", "") or ""))
+
         detectability = config.get("detectability", {})
         if hasattr(self, "config_default_detectability_combo"):
             self._set_combo_value(
@@ -1891,6 +1897,13 @@ class OrmScreenMixin:
             config["tools"].update({
                 "backend": self.tools_backend_combo.currentText(),
                 "image": self.tools_image_input.text().strip() or "osint-tools:latest",
+            })
+
+        if hasattr(self, "config_verify_tls_check"):
+            config.setdefault("http", {})
+            config["http"].update({
+                "verify_tls": self.config_verify_tls_check.isChecked(),
+                "ca_bundle": self.http_ca_bundle_input.text().strip(),
             })
 
         if hasattr(self, "config_default_detectability_combo"):
