@@ -1,6 +1,7 @@
 """Stage 4: DNS Takeover — dangling CNAMEs with 30+ provider fingerprints."""
 
 from modules.base import BaseModule
+from tools.external import dnsreaper_scan, tool_available
 from tools.wrappers import dig, curl_with_status
 
 
@@ -350,6 +351,15 @@ class DNSTakeover(BaseModule):
                     asset_keys=[f"sub:{host}"],
                 )
 
+        cfg = self._cfg()
+        dnsreaper_candidates = 0
+        if cfg.get("dnsreaper", True) is not False:
+            if not tool_available("dnsreaper"):
+                self.log("dnsreaper not installed — native signature check only")
+            elif time.monotonic() < stop_at:
+                dnsreaper_candidates = await self._dnsreaper_sweep(
+                    candidates[:100], risky, cfg)
+
         self.state.add_asset(
             "dns_takeover_scan",
             f"dns_takeover:{self.domain}",
@@ -361,11 +371,83 @@ class DNSTakeover(BaseModule):
                 "risky": len(risky),
                 "vulnerable_hosts": risky,
                 "providers_checked": len(TAKEOVER_PROVIDERS),
+                "dnsreaper_candidates": dnsreaper_candidates,
             },
         )
         self.state.complete_module(self.id)
         self.log(
             f"DNS takeover: {len(risky)} vulnerable of {checked} CNAME hosts "
-            f"({len(TAKEOVER_PROVIDERS)} providers checked)"
+            f"({len(TAKEOVER_PROVIDERS)} providers checked"
+            + (f", {dnsreaper_candidates} dnsReaper candidate(s)"
+               if dnsreaper_candidates else "") + ")"
         )
         return "done"
+
+    async def _dnsreaper_sweep(self, hosts: list, risky: list,
+                               cfg: dict) -> int:
+        """Candidate-only dnsReaper sweep; the native classifier proves.
+
+        Hits for hosts the native classifier did not confirm become one
+        TENTATIVE candidate finding (scanner output, never proven);
+        confirmed hosts are skipped so the queue stays additive.
+        """
+        try:
+            timeout = int(cfg.get("dnsreaper_timeout", 180) or 180)
+            parallelism = int(cfg.get("dnsreaper_parallelism", 2) or 2)
+        except (TypeError, ValueError):
+            timeout, parallelism = 180, 2
+        try:
+            result = await dnsreaper_scan(
+                hosts, timeout=timeout, parallelism=parallelism)
+        except Exception as exc:  # a broken helper must not fail the module
+            self.log(f"dnsreaper failed: {exc}")
+            return 0
+        hits = result.get("results", []) if isinstance(result, dict) else []
+        evidence_id = self.state.add_evidence(
+            self.id, "dnsreaper", self.domain,
+            {"results": hits,
+             "report_file": result.get("report_file", ""),
+             "exit_code": result.get("exit_code"),
+             "error": result.get("error"),
+             "stderr": result.get("stderr", "")},
+        )
+        if not hits:
+            return 0
+        risky_set = {str(host).lower().rstrip(".") for host in risky}
+        unconfirmed = [
+            hit for hit in hits
+            if str(hit.get("domain") or "").lower().rstrip(".") not in risky_set
+        ]
+        if not unconfirmed:
+            return 0
+        lines = [
+            f"{hit.get('domain', '')} | {hit.get('signature', '')} | "
+            f"confidence={hit.get('confidence', '')} | "
+            f"{str(hit.get('info', ''))[:160]}"
+            for hit in unconfirmed[:20]
+        ]
+        self.state.add_finding(
+            title=f"DNS takeover candidate (dnsReaper): "
+                  f"{len(unconfirmed)} host(s)",
+            severity="MEDIUM",
+            confidence="TENTATIVE",
+            category="DNS Exposure",
+            description=(
+                f"dnsReaper reported {len(unconfirmed)} domain(s) matching a "
+                "takeover signature for hosts the native classifier did not "
+                "confirm. This is scanner output, not a proven dangling "
+                "record: re-check CNAME/A records and the provider "
+                "fingerprint before acting."),
+            evidence=lines,
+            evidence_refs=[evidence_id],
+            remediation=(
+                "Verify the CNAME target is unclaimed, then remove the "
+                "dangling record or claim/configure the provider resource."),
+            asset_keys=[f"sub:{hit.get('domain', '')}" for hit in unconfirmed[:10]],
+            verified=False,
+        )
+        return len(unconfirmed)
+
+    def _cfg(self) -> dict:
+        cfg = self.config.get("modules", {}).get(self.id, {})
+        return cfg if isinstance(cfg, dict) else {}

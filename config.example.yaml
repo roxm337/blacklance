@@ -764,6 +764,13 @@ modules:
     # shapes, so this is the real bound on request volume.
     max_targets: 0
 
+  dns_takeover:
+    # dnsReaper widens takeover signatures beyond the native provider table;
+    # hits are candidates only and native classify_takeover_risk proves.
+    dnsreaper: true
+    dnsreaper_timeout: 180
+    dnsreaper_parallelism: 2
+
   cache_deception:
     enabled: true
     # Proves a private page is served from cache to an anonymous client.
