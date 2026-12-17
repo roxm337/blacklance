@@ -906,6 +906,7 @@ class ChainExecutor:
             action_id=planned.action_id,
             params=dict(planned.params),
             target=planned.url,
+            config=self.config,
         )
         entry = ActionRegistry.get(planned.action_id)
         ctx.meta = entry[0] if entry else None
@@ -1021,7 +1022,8 @@ class ChainExecutor:
                     return None
             from actions.registry import ActionContext
             ctx = ActionContext(action_id=alt_id, params=params,
-                                target=planned.url, meta=meta)
+                                target=planned.url, meta=meta,
+                                config=self.config)
             if self.audit is not None:
                 ctx.audit = self.audit
             if self.operations is not None:
@@ -1076,6 +1078,7 @@ class ChainExecutor:
             action_id=planned.action_id,
             params=dict(planned.params),
             target=planned.url,
+            config=self.config,
         )
         ctx.meta = meta
         if self.audit is not None:

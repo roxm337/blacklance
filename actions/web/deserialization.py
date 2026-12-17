@@ -19,7 +19,6 @@ first sends malformed serialized data. They run only under an explicit HIGH
 ceiling.
 """
 
-import asyncio
 import base64
 import os
 import pickle
@@ -30,6 +29,7 @@ from urllib.parse import parse_qsl, urlparse
 from actions.registry import action, ActionContext, ActionResult
 from actions.web.http_util import (body as _body, dedupe_param,
                                    session_headers, status as _status)
+from tools.external import phpggc_generate, ysoserial_generate
 from tools.wrappers import curl
 
 _ERROR_MARKERS = (
@@ -257,4 +257,132 @@ async def pickle_rce(ctx: ActionContext) -> ActionResult:
                   "proof": (f"pickle reduce executed sleep "
                             f"({round(min(slow_one, slow_two) - control, 2)}s "
                             f"over control)")},
+    )
+
+
+def _payload_gate(ctx: ActionContext) -> str:
+    """Offline payload generation is opt-in behind chains.allow_high_risk.
+
+    Returns "" when allowed, else the refusal reason. A missing config is a
+    refusal, so a direct/manual invocation cannot bypass the gate.
+    """
+    config = getattr(ctx, "config", None) or {}
+    chains = config.get("chains") if isinstance(config, dict) else None
+    if not isinstance(chains, dict) or chains.get("allow_high_risk") is not True:
+        return "payload generation is gated behind chains.allow_high_risk"
+    return ""
+
+
+@action(
+    id="web.deserialize.phpggc",
+    risk="HIGH",
+    detectability="low",
+    requires=["chain"],
+    produces="GeneratedPayload",
+    idempotent=True,
+    timeout=60,
+    description=(
+        "Generate a PHPGGC gadget-chain payload OFFLINE as base64. Produces "
+        "an artifact for manual deserialization testing; nothing is sent to "
+        "the target. Requires chains.allow_high_risk; never auto-fired."
+    ),
+    category="web",
+)
+async def phpggc_payload(ctx: ActionContext) -> ActionResult:
+    blocked = _payload_gate(ctx)
+    if blocked:
+        return ActionResult(False, error=blocked)
+    chain = str(ctx.params.get("chain") or ctx.params.get("gadget")
+                or "").strip()
+    if not chain:
+        return ActionResult(False, error="chain is required")
+    result = await phpggc_generate(
+        chain,
+        function=str(ctx.params.get("function") or ""),
+        arguments=str(ctx.params.get("arguments")
+                      or ctx.params.get("argument") or ""),
+        fast_destruct=bool(ctx.params.get("fast_destruct", False)),
+    )
+    if not result.get("available"):
+        return ActionResult(False,
+                            error=result.get("error") or "phpggc unavailable")
+    if not result.get("payload"):
+        return ActionResult(False,
+                            error=result.get("error") or "phpggc produced no payload")
+    return ActionResult(
+        True, confidence="FIRM",
+        data={
+            "tool": "phpggc",
+            "chain": result.get("chain"),
+            "function": result.get("function"),
+            "encoding": result.get("encoding", "base64"),
+            "payload": result.get("payload"),
+            "payload_bytes": result.get("payload_bytes"),
+            "sha256": result.get("sha256"),
+        },
+        evidence={
+            "generated_payload": True,
+            "tool": "phpggc",
+            "chain": chain,
+            "encoding": "base64",
+            "sha256": result.get("sha256"),
+            "payload_bytes": result.get("payload_bytes"),
+        },
+    )
+
+
+@action(
+    id="web.deserialize.ysoserial",
+    risk="HIGH",
+    detectability="low",
+    requires=["gadget"],
+    produces="GeneratedPayload",
+    idempotent=True,
+    timeout=60,
+    description=(
+        "Generate a ysoserial.net payload OFFLINE as base64 for a chosen "
+        "gadget/formatter/command. Produces an artifact for manual testing; "
+        "nothing is sent to the target. Requires chains.allow_high_risk; "
+        "never auto-fired."
+    ),
+    category="web",
+)
+async def ysoserial_payload(ctx: ActionContext) -> ActionResult:
+    blocked = _payload_gate(ctx)
+    if blocked:
+        return ActionResult(False, error=blocked)
+    gadget = str(ctx.params.get("gadget") or "").strip()
+    if not gadget:
+        return ActionResult(False, error="gadget is required")
+    result = await ysoserial_generate(
+        gadget,
+        formatter=str(ctx.params.get("formatter") or "BinaryFormatter"),
+        command=str(ctx.params.get("command") or ""),
+    )
+    if not result.get("available"):
+        return ActionResult(False,
+                            error=result.get("error") or "ysoserial unavailable")
+    if not result.get("payload"):
+        return ActionResult(False,
+                            error=result.get("error") or "ysoserial produced no payload")
+    return ActionResult(
+        True, confidence="FIRM",
+        data={
+            "tool": "ysoserial.net",
+            "gadget": result.get("gadget"),
+            "formatter": result.get("formatter"),
+            "encoding": result.get("encoding", "base64"),
+            "payload": result.get("payload"),
+            "payload_bytes": result.get("payload_bytes"),
+            "sha256": result.get("sha256"),
+        },
+        evidence={
+            "generated_payload": True,
+            "tool": "ysoserial.net",
+            "gadget": gadget,
+            "formatter": result.get("formatter"),
+            "encoding": "base64",
+            "sha256": result.get("sha256"),
+            "payload_bytes": result.get("payload_bytes"),
+        },
     )

@@ -161,6 +161,7 @@ class BaseAgent:
             timeout=meta.timeout,
             meta=meta,
             audit=self.audit,
+            config=self.config,
         )
 
         async with self.budget.semaphore:

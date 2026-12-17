@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import shlex
@@ -41,7 +42,7 @@ DOCKER_TOOLS = frozenset({
     "subzy", "assetfinder", "waybackurls", "dig", "whois",
     "jsluice", "gxss", "uro", "gitleaks", "graphql-cop",
     "interactsh-client", "kr", "semgrep", "schemathesis", "wcvs",
-    "smugglex", "clairvoyance", "grpcurl", "dnsreaper",
+    "smugglex", "clairvoyance", "grpcurl", "dnsreaper", "phpggc", "ysoserial",
 })
 
 _BACKEND = {
@@ -335,7 +336,7 @@ def tools_available() -> dict:
         "hakrawler", "arjun", "paramspider", "gowitness",
         "dalfox", "sqlmap", "corsy", "smuggler", "openredirex",
         "kr", "semgrep", "schemathesis", "wcvs", "smugglex", "clairvoyance",
-        "grpcurl", "dnsreaper",
+        "grpcurl", "dnsreaper", "phpggc", "ysoserial",
     ]
     return {t: tool_available(t) for t in tools}
 
@@ -1837,6 +1838,105 @@ async def dnsreaper_scan(targets, output_dir: str = "reports",
         "exit_code": result.get("exit_code"),
         "stdout": str(result.get("stdout", "") or "")[:5000],
         "stderr": str(result.get("stderr", "") or "")[:5000],
+        "error": result.get("error"),
+    }
+
+
+def _payload_digest(payload: str) -> tuple[int, str]:
+    """(decoded byte length, sha256 hex) for a base64 or text payload."""
+    try:
+        raw = base64.b64decode(payload, validate=True)
+    except Exception:
+        raw = payload.encode("utf-8", errors="replace")
+    return len(raw), hashlib.sha256(raw).hexdigest()
+
+
+async def phpggc_generate(chain: str, function: str = "",
+                          arguments: str = "", fast_destruct: bool = False,
+                          timeout: int = 60) -> dict:
+    """Generate a PHPGGC payload OFFLINE (never sends it anywhere).
+
+    Always asks phpggc for base64 output so binary/NUL bytes survive the
+    subprocess text pipe. Caller must hold the high-risk gate.
+    """
+    if not tool_available("phpggc"):
+        return {"available": False, "payload": "", "error": "missing"}
+    chain = str(chain or "").strip()
+    function = str(function or "").strip()
+    if not re.match(r"^[A-Za-z0-9_./-]+$", chain) or chain.startswith("-"):
+        return {"available": False, "payload": "",
+                "error": "invalid gadget chain name"}
+    if function and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", function):
+        return {"available": False, "payload": "",
+                "error": "invalid function name"}
+    args = ["phpggc", "-b"]
+    if fast_destruct:
+        args.append("-f")
+    args.append(chain)
+    if function:
+        args.append(function)
+    if arguments:
+        args.append(str(arguments))
+    result = await run_command(args, timeout=timeout)
+    payload = "".join(str(result.get("stdout", "") or "").split())
+    if not payload or result.get("exit_code") not in (0, None):
+        return {
+            "available": True, "payload": "", "encoding": "base64",
+            "chain": chain, "function": function,
+            "exit_code": result.get("exit_code"),
+            "stderr": str(result.get("stderr", "") or "")[:2000],
+            "error": result.get("error") or (
+                str(result.get("stderr", "") or "").strip()[:200] or
+                "phpggc produced no payload"),
+        }
+    nbytes, digest = _payload_digest(payload)
+    return {
+        "available": True, "tool": "phpggc", "payload": payload[:50000],
+        "encoding": "base64", "chain": chain, "function": function,
+        "payload_bytes": nbytes, "sha256": digest,
+        "exit_code": result.get("exit_code"),
+        "stderr": str(result.get("stderr", "") or "")[:2000],
+        "error": result.get("error"),
+    }
+
+
+async def ysoserial_generate(gadget: str, formatter: str = "BinaryFormatter",
+                             command: str = "", timeout: int = 60) -> dict:
+    """Generate a ysoserial.net payload OFFLINE (never sends it anywhere)."""
+    if not tool_available("ysoserial"):
+        return {"available": False, "payload": "", "error": "missing"}
+    gadget = str(gadget or "").strip()
+    formatter = str(formatter or "BinaryFormatter").strip()
+    command = str(command or "").strip()
+    if not re.match(r"^[A-Za-z0-9_.+-]+$", gadget):
+        return {"available": False, "payload": "",
+                "error": "invalid gadget name"}
+    if not re.match(r"^[A-Za-z0-9_.+-]+$", formatter):
+        return {"available": False, "payload": "",
+                "error": "invalid formatter name"}
+    args = ["ysoserial", "-g", gadget, "-f", formatter, "-o", "base64"]
+    if command:
+        args += ["-c", command]
+    result = await run_command(args, timeout=timeout)
+    payload = "".join(str(result.get("stdout", "") or "").split())
+    if not payload or result.get("exit_code") not in (0, None):
+        return {
+            "available": True, "payload": "", "encoding": "base64",
+            "gadget": gadget, "formatter": formatter,
+            "exit_code": result.get("exit_code"),
+            "stderr": str(result.get("stderr", "") or "")[:2000],
+            "error": result.get("error") or (
+                str(result.get("stderr", "") or "").strip()[:200]
+                or "ysoserial produced no payload"),
+        }
+    nbytes, digest = _payload_digest(payload)
+    return {
+        "available": True, "tool": "ysoserial.net",
+        "payload": payload[:50000], "encoding": "base64",
+        "gadget": gadget, "formatter": formatter,
+        "payload_bytes": nbytes, "sha256": digest,
+        "exit_code": result.get("exit_code"),
+        "stderr": str(result.get("stderr", "") or "")[:2000],
         "error": result.get("error"),
     }
 

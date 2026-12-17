@@ -62,7 +62,8 @@ KNOWN_KEYS: tuple[tuple[str, object, str], ...] = (
     ("chains.causal.branch", False,
      "execute the whole chain set as one DAG over shared nodes"),
     ("chains.allow_high_risk", False,
-     "escalate to sqlmap/dalfox after a cheap oracle misses; HIGH risk"),
+     "escalate to sqlmap/dalfox after a cheap oracle misses; also gates "
+     "offline PHPGGC/ysoserial payload generation; HIGH risk"),
     ("chains.verify", False,
      "re-run candidate-producing actions before promotion; doubles their requests"),
     ("opsec.max_detectability", None,

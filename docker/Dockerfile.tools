@@ -75,6 +75,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     perl libwww-perl libxml-simple-perl libxml-writer-perl \
     ruby ruby-dev build-essential \
     python3 python3-pip python3-venv \
+    php-cli mono-complete \
     software-properties-common \
     libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 \
     libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 \
@@ -216,6 +217,22 @@ RUN git clone --depth 1 https://github.com/punk-security/dnsReaper /opt/dnsreape
  && chmod +x /usr/local/bin/dnsreaper \
  && dnsreaper --help >/dev/null 2>&1
 
+# phpggc (ambionics, Apache-2.0) — OFFLINE PHP gadget-chain payload
+# generation only; never fired anywhere by the framework itself.
+RUN git clone --depth 1 https://github.com/ambionics/phpggc /opt/phpggc \
+ && printf '#!/bin/sh\nexec php /opt/phpggc/phpggc "$@"\n' > /usr/local/bin/phpggc \
+ && chmod +x /usr/local/bin/phpggc \
+ && phpggc -l >/dev/null 2>&1
+
+# ysoserial.net (pwntester) — OFFLINE .NET payload generation via mono.
+# The release zip expands to Release/ysoserial.exe; wrapper is `ysoserial`.
+RUN YSO=$(curl -s https://api.github.com/repos/pwntester/ysoserial.net/releases/latest | jq -r '.assets[0].browser_download_url') \
+ && wget -q -O /tmp/ysoserial.zip "$YSO" \
+ && unzip -q /tmp/ysoserial.zip -d /opt/ysoserial && rm /tmp/ysoserial.zip \
+ && test -f /opt/ysoserial/Release/ysoserial.exe \
+ && printf '#!/bin/sh\nexec mono /opt/ysoserial/Release/ysoserial.exe "$@"\n' > /usr/local/bin/ysoserial \
+ && chmod +x /usr/local/bin/ysoserial
+
 # wcvs (Hackmanit Web Cache Vulnerability Scanner, Apache-2.0): candidate
 # generator for cache poisoning/deception; cache_audit re-proves its hits.
 # Release archive names the binary `wcvs`. Latest tag has no leading v, but
@@ -323,7 +340,7 @@ RUN for bin in nmap naabu nuclei ffuf httpx subfinder amass dnsx gau katana \
     feroxbuster droopescan cmseek maigret holehe theHarvester \
     subzy assetfinder waybackurls anew qsreplace gf chromium \
     jsluice Gxss uro gitleaks graphql-cop interactsh-client \
-    kr semgrep wcvs clairvoyance grpcurl dnsreaper \
+    kr semgrep wcvs clairvoyance grpcurl dnsreaper phpggc ysoserial \
     dig whois curl openssl; do \
     command -v "$bin" >/dev/null || echo "WARN: $bin not on PATH"; done; true
 

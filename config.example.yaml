@@ -173,7 +173,9 @@ chains:
   # Escalation to a HIGH-risk tool (sqlmap/dalfox) after a cheap oracle fails
   # to confirm. The fast check saying "no" is not proof the target is safe,
   # but these tools are slow and loud, so this stays off until asked for. The
-  # risk ceiling still applies to the escalated action. Off by default.
+  # risk ceiling still applies to the escalated action. Also gates the offline
+  # PHPGGC / ysoserial.net payload-generation actions (never auto-fired).
+  # Off by default.
   allow_high_risk: false
 rate_limits:
   default:

@@ -96,6 +96,12 @@ TOOL_DEFINITIONS: list[ToolInfo] = [
     ToolInfo("dnsreaper", "Subdomain takeover signature scanner (AGPL-3.0 CLI)",
              categories=["dns", "takeover"],
              install_cmd="git clone https://github.com/punk-security/dnsReaper; pip install -r requirements.txt; run main.py via a dnsreaper wrapper"),
+    ToolInfo("phpggc", "PHP gadget-chain payload generator (offline)",
+             categories=["web", "deserialization"],
+             install_cmd="git clone https://github.com/ambionics/phpggc (requires php-cli); wrap as phpggc"),
+    ToolInfo("ysoserial.net", ".NET deserialization payload generator (offline, mono)",
+             categories=["web", "deserialization"],
+             install_cmd="download a ysoserial.net release and wrap it as `ysoserial` (mono ysoserial.exe)", binary="ysoserial"),
     # SQL / Injection
     ToolInfo("sqlmap", "Automatic SQL injection and database takeover tool",
              categories=["web", "sqli", "database"],

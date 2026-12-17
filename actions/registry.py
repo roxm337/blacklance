@@ -50,6 +50,7 @@ class ActionContext:
     meta: Optional[ActionMeta] = None
     audit: Optional[Any] = None
     operations: Optional[Any] = None
+    config: Optional[dict] = None
     _start_time: float = 0.0
 
     @property
