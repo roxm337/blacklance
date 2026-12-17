@@ -624,7 +624,7 @@ KNOWN_KEYS: tuple[tuple[str, object, str], ...] = (
     ("modules.mobsf_audit.api_key", "",
      "MobSF REST key (or MOBSF_API_KEY env); sent bare as Authorization"),
     ("modules.mobsf_audit.container_image",
-     "opensecurity/mobile-security-framework-mobsf:latest",
+     "opensecurity/mobile-security-framework-mobsf@sha256:03343c048aa9991b264ecb6ebe702ef3fece00f17a080001e4371639947cc1c0",
      "ephemeral MobSF image"),
     ("modules.mobsf_audit.scan_timeout", 900,
      "MobSF scan timeout seconds"),

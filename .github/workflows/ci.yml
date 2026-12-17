@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +69,17 @@ jobs:
         run: |
           python -m build --wheel --outdir "$RUNNER_TEMP/osint-wheel"
           python scripts/check_wheel.py "$RUNNER_TEMP"/osint-wheel/*.whl
+
+      - name: Release manifest (provenance, SBOM, license inventory)
+        run: |
+          python scripts/release_manifest.py \
+            --out "$RUNNER_TEMP/release-manifest" --check
+
+      - name: Upload release manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/release-manifest
 
   test-gui:
     # Scanner save/load helpers live in the GUI tests; ignoring them let

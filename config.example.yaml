@@ -790,7 +790,7 @@ modules:
     artifacts: []
     base_url: ""              # empty = start/remove an ephemeral container
     api_key: ""               # or MOBSF_API_KEY env; bare Authorization header
-    container_image: "opensecurity/mobile-security-framework-mobsf:latest"
+    container_image: "opensecurity/mobile-security-framework-mobsf@sha256:03343c048aa9991b264ecb6ebe702ef3fece00f17a080001e4371639947cc1c0"
     scan_timeout: 900
     start_container: true
 

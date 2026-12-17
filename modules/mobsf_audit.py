@@ -59,7 +59,7 @@ class MobSFMobileAudit(BaseModule):
 
         base_url = str(cfg.get("base_url") or "").strip()
         image = str(cfg.get("container_image")
-                    or "opensecurity/mobile-security-framework-mobsf:latest")
+                    or "opensecurity/mobile-security-framework-mobsf@sha256:03343c048aa9991b264ecb6ebe702ef3fece00f17a080001e4371639947cc1c0")
         try:
             timeout = int(cfg.get("scan_timeout", 900) or 900)
         except (TypeError, ValueError):

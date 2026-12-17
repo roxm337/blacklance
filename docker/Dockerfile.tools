@@ -15,7 +15,7 @@
 
 # ── Builder: Go binaries (rolling 1.x: ProjectDiscovery releases
 # routinely require newer than the last frozen minor) ───────────
-FROM golang:1-bookworm AS gobuilder
+FROM golang:1-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS gobuilder
 
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOBIN=/go-bin
 RUN mkdir -p /go-bin
@@ -57,7 +57,7 @@ RUN for i in 1 2 3; do if go install github.com/projectdiscovery/interactsh/cmd/
 RUN for i in 1 2 3; do if go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
 
 # ── Runtime ───────────────────────────────────────────────────────
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 
 ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive \

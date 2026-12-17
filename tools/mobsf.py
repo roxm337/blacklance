@@ -19,7 +19,8 @@ from pathlib import Path
 
 import httpx
 
-MOBSF_IMAGE = "opensecurity/mobile-security-framework-mobsf:latest"
+MOBSF_IMAGE = ("opensecurity/mobile-security-framework-mobsf@"
+               "sha256:03343c048aa9991b264ecb6ebe702ef3fece00f17a080001e4371639947cc1c0")
 SCAN_TIMEOUT = 900
 UPLOAD_TIMEOUT = 120
 READY_TIMEOUT = 120
