@@ -114,7 +114,11 @@ class DeepCrawl(BaseModule):
                 )
             )
 
-        http_urls = [url for url in sorted(discovered) if _is_http(url)]
+        http_urls = [url for url in sorted(discovered)
+                     if _is_http(url) and self.in_scope(url)]
+        excluded = sum(1 for url in discovered if _is_http(url)) - len(http_urls)
+        if excluded:
+            self.log(f"  Ignored {excluded} out-of-scope crawled URL(s)")
         for url in http_urls[:1000]:
             asset_type = "api_endpoint" if _looks_api(url) else "url"
             self.state.add_asset(

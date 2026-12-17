@@ -25,7 +25,7 @@ from state.manager import StateManager
 
 def _config(depth=2):
     return {
-        "target": {"domain": "example.test", "base_url": "https://example.test"},
+        "target": {"domain": "x.test", "base_url": "https://x.test"},
         "auth": {"identities": []},
         "waf": {"block_codes": [429, 503]},
         "crawl": {"browser": {"depth": depth}},
@@ -38,7 +38,7 @@ def _run(urls, tools=("katana",), module_cfg=None):
 
     state = StateManager(tempfile.mkdtemp())
     module = DeepCrawl(state, _config())
-    module.target = "https://example.test"
+    module.target = "https://x.test"
 
     async def fake_crawl(target, depth=2, timeout=180):
         return list(urls)

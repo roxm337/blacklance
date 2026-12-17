@@ -138,6 +138,21 @@ def in_scope_url(url: str, base_url: str, domain: str,
     except ValueError:
         return False
     host = str(parsed.hostname).strip().lower().rstrip(".")
+    if host in LOOPBACK_HOSTS:
+        # A lab target on localhost:3000 and a default-port localhost URL are
+        # different services. Explicit alternate ports stay in scope (port
+        # scans); a bare archived "http://localhost/..." does not.
+        try:
+            base = urlparse(str(base_url))
+            base_host = str(base.hostname or "").strip().lower().rstrip(".")
+            if base_host in LOOPBACK_HOSTS and parsed.port is None:
+                candidate_port = 443 if parsed.scheme == "https" else 80
+                base_port = (base.port or
+                             (443 if base.scheme == "https" else 80))
+                if candidate_port != base_port:
+                    return False
+        except ValueError:
+            return False
     if _same_host(host, base_url, domain):
         return True
     return bool(host and host in (origin_ips or set()))

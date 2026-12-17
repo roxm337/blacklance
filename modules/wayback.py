@@ -67,13 +67,23 @@ class WaybackMachine(BaseModule):
             self.state.skip_module(self.id, "no data")
             return "skipped"
 
-        # Merge all URLs
-        all_urls = set()
+        # Merge all URLs, then keep only URLs on the engagement host.
+        # Archive indexes carry unrelated sites and bare http://localhost/
+        # pages that are a different service than a localhost:3000 target.
+        merged_urls = set()
         for snap in snapshots:
             url = snap.get("original", snap.get("url", ""))
             if url:
-                all_urls.add(url)
-        all_urls.update(gau_urls_set)
+                merged_urls.add(url)
+        merged_urls.update(gau_urls_set)
+        all_urls = {url for url in merged_urls if self.in_scope(url)}
+        excluded = len(merged_urls) - len(all_urls)
+        if excluded:
+            self.log(f"  Ignored {excluded} out-of-scope archived URL(s)")
+        if not all_urls:
+            self.log("No in-scope Wayback/gau URLs.")
+            self.state.skip_module(self.id, "no in-scope archived URLs")
+            return "skipped"
 
         self.log(f"Total unique URLs from all sources: {len(all_urls)}")
 
@@ -333,9 +343,7 @@ class WaybackMachine(BaseModule):
                 parsed = urlparse(str(original))
             except Exception:
                 continue
-            host = (parsed.hostname or "").lower()
-            apex = self.domain.lower()
-            if host != apex and not host.endswith("." + apex):
+            if not self.in_scope(str(original)):
                 continue
             live_path = (parsed.path or "/")
             if parsed.query:
