@@ -207,9 +207,10 @@ class MassAssignment(BaseModule):
         findings = []
         candidates = self._candidates(before, cfg)
         for field in candidates:
+            probe_type = self._probe_type_for(field, before, cfg)
             outcome = await self._probe_field(
                 harness, attacker, target, write_url, before, field,
-                cfg, method,
+                cfg, method, probe_type=probe_type,
             )
             if outcome:
                 findings.append(outcome)
@@ -218,22 +219,58 @@ class MassAssignment(BaseModule):
     def _candidates(self, before: dict, cfg: dict) -> list:
         """Fields worth trying, worst first.
 
-        Anything the account can already see is skipped: `name` on a user
-        object is not a finding, and re-setting it proves nothing.
+        A field the account already sees is skipped when it is ordinary
+        profile data (`name`, `email`): re-setting it proves nothing. A
+        visible privilege/billing field is NOT skipped — `role: "user"`
+        becoming writable is the `user -> admin` case, and skipping visible
+        fields missed it entirely.
         """
         configured = cfg.get("fields")
         fields = list(configured) if configured else list(PRIVILEGE_FIELDS)
-        return [f for f in fields if f and f not in before]
+        return [
+            f for f in fields
+            if f and (f not in before or f in PRIVILEGE_FIELDS)
+        ]
+
+    @staticmethod
+    def _value_type(value) -> str:
+        if isinstance(value, bool):
+            return "bool"
+        if isinstance(value, (int, float)):
+            return "int"
+        if isinstance(value, str):
+            return "string"
+        return "bool"
+
+    def _probe_type_for(self, field: str, before: dict, cfg: dict) -> str:
+        """Pick the probe type per field.
+
+        An explicit `probe_type` config wins. Otherwise a field already
+        present uses its own observed type (`role: "user"` gets a string
+        probe, `is_admin: false` gets bool True); an absent field keeps the
+        historical default `bool`.
+        """
+        configured = str(cfg.get("probe_type") or "")
+        if configured in PROBE_VALUES:
+            return configured
+        if field in before:
+            return self._value_type(before[field])
+        return "bool"
 
     async def _probe_field(self, harness: AuthHarness, attacker: Identity,
                            target: str, write_url: str, before: dict,
-                           field: str, cfg: dict, method: str):
+                           field: str, cfg: dict, method: str,
+                           probe_type: str = ""):
         """Set one field, see whether it sticks, then put it back."""
-        probe = PROBE_VALUES[str(cfg.get("probe_type") or "bool")]
+        probe_type = probe_type or str(cfg.get("probe_type") or "bool")
+        if probe_type not in PROBE_VALUES:
+            probe_type = "bool"
+        probe = PROBE_VALUES[probe_type]
         payload = dict(before)
         payload[field] = probe
 
-        neutral = NEUTRAL_VALUES[str(cfg.get("probe_type") or "bool")]
+        neutral = (before[field] if field in before
+                   else NEUTRAL_VALUES[probe_type])
         # R8: the mutation is on record BEFORE the write leaves, with the
         # pre-probe read as before-state and the field as the owned object.
         mut_id = self.state.mutations.begin(
@@ -263,12 +300,16 @@ class MassAssignment(BaseModule):
             # The server accepted the request but did not keep the value. That
             # is a working whitelist, not a finding.
             restored = await self._restore(harness, attacker.name, write_url,
-                                           after, method, field, probe)
+                                           after, method, field, probe,
+                                           probe_type=probe_type,
+                                           neutral=neutral)
             self._record_mutation_outcome(mut_id, restored)
             return None
 
         restored = await self._restore(harness, attacker.name, write_url,
-                                       after, method, field, probe)
+                                       after, method, field, probe,
+                                       probe_type=probe_type,
+                                       neutral=neutral)
         self._record_mutation_outcome(mut_id, restored)
         return self._finding(field, probe, before, after, restored, write_url,
                              method, target)
@@ -292,20 +333,27 @@ class MassAssignment(BaseModule):
 
     async def _restore(self, harness: AuthHarness, identity_name: str,
                        write_url: str, current: dict, method: str,
-                       field: str = "", probe=None):
-        """Write the record back to a neutral value and confirm the probe is gone.
+                       field: str = "", probe=None, probe_type: str = "",
+                       neutral=None):
+        """Write the record back to its prior/neutral value and confirm the
+        probe is gone.
 
         `current` is the record as it stands *after* the probe, so the probe
         value is still in it. Writing that back verbatim would re-apply the very
         field this is undoing, and omitting the key does nothing at all against a
-        partial update. So the field is named explicitly and set to its neutral
-        value, and the result is re-read to check the sentinel is gone rather
-        than assumed gone.
+        partial update. So the field is named explicitly and set to its prior
+        value (visible field) or neutral sentinel (new field), and the result is
+        re-read to check the probe is gone rather than assumed gone.
         """
-        probe_type = str(self._cfg().get("probe_type") or "bool")
+        if not probe_type:
+            probe_type = str(self._cfg().get("probe_type") or "bool")
+        if probe_type not in NEUTRAL_VALUES:
+            probe_type = "bool"
+        reset_value = (neutral if neutral is not None
+                       else NEUTRAL_VALUES[probe_type])
         payload = dict(current)
         if field:
-            payload[field] = NEUTRAL_VALUES[probe_type]
+            payload[field] = reset_value
         result = await self._write(harness, identity_name, write_url,
                                    payload, method)
         verified = await self._get_json(harness, identity_name, write_url)
@@ -316,7 +364,7 @@ class MassAssignment(BaseModule):
             "ok": ok,
             "field": field,
             "status": result.get("status", 0),
-            "neutral_value": NEUTRAL_VALUES[probe_type] if field else None,
+            "neutral_value": reset_value if field else None,
             "now": (verified or {}).get(field, "<absent>"),
         }
 
@@ -324,18 +372,28 @@ class MassAssignment(BaseModule):
                  restored: dict, write_url: str, method: str,
                  target: str) -> dict:
         elevated = field in CRITICAL_FIELDS
+        existed = field in before
         title = (f"Mass assignment: {field} is writable on the caller's own "
                  f"account ({write_url})")
+        if existed:
+            change = (f"the value was {before.get(field)!r} before the request "
+                      f"and is now {after.get(field)!r}, returned by {target}")
+        else:
+            change = ("the value was absent before the request and is now "
+                      f"returned by {target}")
         description = (
             f"The endpoint binds client-supplied fields without checking whether "
             f"the caller may set them. Sending {method} to {write_url} with "
-            f"{field}={probe!r} changed the stored record: the value was absent "
-            f"before the request and is now returned by {target}."
+            f"{field}={probe!r} changed the stored record: {change}."
         )
         if not restored.get("ok"):
             description += (
                 " The original value could NOT be restored automatically, so the "
                 f"{field} field still needs a manual rollback."
+            )
+        elif existed:
+            description += (
+                f" The probe value was reset to {restored['now']!r}."
             )
         elif restored.get("now") is not None:
             description += (

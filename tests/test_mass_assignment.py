@@ -214,6 +214,52 @@ def test_a_field_the_account_already_has_is_not_a_candidate():
     assert any("role" in t for t in titles), titles
 
 
+def test_visible_privilege_field_is_probed_with_its_own_type():
+    """The `user -> admin` case: `role` is already visible on the record.
+
+    It must not be skipped like `name`; it is probed with a string sentinel
+    because the observed value is a string, and restored to the original.
+    """
+    app = ProfileApp(writable={"role"})
+    app.record["role"] = "user"
+    status, state, _ = _run(app, {"enabled": True,
+                                  "endpoints": ["/api/users/7"],
+                                  "fields": ["role"]})
+    findings = state.findings["findings"]
+    assert len(findings) == 1
+    payload = json.loads(findings[0]["evidence"][0])
+    assert payload["before"] == "user"
+    assert payload["after"] == "ma-probe-8f21c4"
+    assert payload["restored"]["neutral_value"] == "user"
+    assert app.record["role"] == "user"
+
+
+def test_visible_bool_privilege_field_gets_bool_probe():
+    app = ProfileApp(writable={"is_admin"})
+    app.record["is_admin"] = False
+    status, state, _ = _run(app, {"enabled": True,
+                                  "endpoints": ["/api/users/7"],
+                                  "fields": ["is_admin"]})
+    findings = state.findings["findings"]
+    assert len(findings) == 1
+    assert app.writes[0]["is_admin"] is True
+    assert findings[0]["severity"] == "CRITICAL"
+    assert app.record["is_admin"] is False
+
+
+def test_visible_billing_field_uses_integer_probe_and_restores_original():
+    app = ProfileApp(writable={"credits"})
+    app.record["credits"] = 5
+    status, state, _ = _run(app, {"enabled": True,
+                                  "endpoints": ["/api/users/7"],
+                                  "fields": ["credits"]})
+    findings = state.findings["findings"]
+    assert len(findings) == 1
+    assert findings[0]["severity"] == "HIGH"
+    assert app.writes[0]["credits"] == 987654321
+    assert app.record["credits"] == 5
+
+
 def test_severity_reflects_the_field():
     app = ProfileApp(writable={"role", "nickname"})
     status, state, _ = _run(app, {"enabled": True,
