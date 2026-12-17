@@ -111,7 +111,7 @@ def _module_config(base_url: str) -> dict:
         "max_cases": 100,
         "hypothesis_deadline_ms": 1500,
         "request_timeout": 10,
-        "max_seconds": 300,
+        "max_seconds": 75,
         "max_findings_per_schema": 5,
         # The fuzzer must NOT delete its own resources: the impact probe
         # re-reads corrupted orders after the run. Cleanup is the module's

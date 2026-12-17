@@ -274,7 +274,14 @@ class APIWorkflows(BaseModule):
         proven_fps = await self._reverify_impact(
             impact_groups, spec_url, cfg, harness, identity_names)
         proven = len(proven_fps)
-        for group in candidate_groups[:cfg.get("max_findings_per_schema", 5)]:
+        cap = int(cfg.get("max_findings_per_schema", 5) or 5)
+        # Proven groups must not be crowded out of the filing cap by
+        # higher-count unproven template groups (they usually arrive later).
+        ordered = sorted(
+            candidate_groups,
+            key=lambda g: (g["fingerprint"] not in proven_fps,
+                           -int(g.get("count", 0) or 0)))
+        for group in ordered[:cap]:
             self._finding_candidate(
                 spec_url, group,
                 proven_group=group["fingerprint"] in proven_fps)

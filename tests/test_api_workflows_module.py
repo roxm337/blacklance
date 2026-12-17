@@ -221,6 +221,48 @@ def test_impact_reverification_promotes_to_proof(monkeypatch, tmp_path):
     assert "schemathesis_impact" in evidence_types
 
 
+def test_proven_group_is_not_crowded_out_by_higher_count_unproven(
+        monkeypatch, tmp_path):
+    """Proven groups must stay inside max_findings_per_schema even when five
+    higher-count template groups arrive before them."""
+    failures = [
+        {"path": f"/api/noise{i}", "method": "POST",
+         "check": "not_a_server_error", "count": 10 - i, "seeds": [i],
+         "min_interactions": 1, "message": "500",
+         "fingerprint": f"fp-noise-{i}"}
+        for i in range(5)
+    ] + [{
+        "path": "/api/orders/9/pay", "method": "POST",
+        "check": "negative_data_rejection", "count": 1, "seeds": [9],
+        "min_interactions": 3, "message": "accepted",
+        "fingerprint": "fp-pay-proof",
+    }]
+    fake_result = {"available": True, "backend": "local", "version": "4.32.5",
+                   "exit_code": 1, "records": [], "failures": failures,
+                   "unsupported": False, "error": None,
+                   "report_path": "", "cassette_dir": "",
+                   "workdir": "", "tool_output_tail": ""}
+    harness = FakeHarness(responses={
+        "https://example.com/api/orders/9":
+            {"status": 200, "body": '{"id": 9, "total": null, "status": "paid"}'},
+    })
+    module, state = _module(
+        tmp_path, cfg={"enabled": True, "max_findings_per_schema": 5,
+                       "impact_probe": {
+                           "url_template": "/api/orders/{order_id}",
+                           "extract": {"type": "jsonpath", "path": "total"},
+                           "expect": {"op": "eq", "value": "None"}}},
+        assets=[("api_endpoint", "https://example.com/openapi.json",
+                 {"type": "openapi", "endpoint_count": 3})])
+    _run(module, monkeypatch, fake_harness=harness, fake_result=fake_result)
+
+    proven = [f for f in state.findings["findings"]
+              if f.get("verified") is True]
+    assert proven, "proven group was crowded out of the filing cap"
+    assert proven[0]["verification"]["method"] == \
+        "schemathesis_repro_reverified"
+
+
 def test_mutation_ledger_not_required_without_cleanup_spec(monkeypatch,
                                                            tmp_path):
     module, state = _module(

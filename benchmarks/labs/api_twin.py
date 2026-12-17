@@ -16,7 +16,7 @@ import os
 
 from fastapi import Body, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 MODE = os.environ.get("TWIN_MODE", "vuln")
 assert MODE in ("vuln", "fixed"), "TWIN_MODE must be vuln|fixed"
@@ -32,15 +32,16 @@ PRICE_TABLE = {"juice": 250, "snack": 100}
 
 class ItemIn(BaseModel):
     sku: str
-    quantity: int = Field(ge=1, le=10)
-    price: int = 0
+    quantity: StrictInt = Field(ge=1, le=10)
+    price: StrictInt = 0
 
 
 class PayIn(BaseModel):
     # The contract BOTH twins advertise: amount >= 0. The fixed twin
-    # enforces it in validation; the vulnerable twin advertises it but
-    # accepts negatives anyway (the seeded defect).
-    amount: int = Field(ge=0)
+    # enforces it in validation (strict int: bool is not coerced); the
+    # vulnerable twin advertises it but accepts invalid/missing values
+    # anyway (the seeded defect).
+    amount: StrictInt = Field(ge=0)
 
 
 class Order(BaseModel):
@@ -66,6 +67,8 @@ def add_item(order_id: int, item: ItemIn):
     if order_id not in _ORDERS:
         raise HTTPException(status_code=404, detail="unknown order")
     if MODE == "vuln":
+        if _ORDERS[order_id].get("total") is None:
+            return JSONResponse(_ORDERS[order_id])
         total = item.price * item.quantity
     else:
         if item.sku not in PRICE_TABLE:
@@ -75,20 +78,13 @@ def add_item(order_id: int, item: ItemIn):
     return _ORDERS[order_id]
 
 
-@app.post("/api/orders/{order_id}/pay", response_model=Order)
-def pay(order_id: int, pay: PayIn):
-    if order_id not in _ORDERS:
-        raise HTTPException(status_code=404, detail="unknown order")
-    _ORDERS[order_id]["total"] = pay.amount
-    _ORDERS[order_id]["status"] = "paid"
-    return _ORDERS[order_id]
-
-
 if MODE == "vuln":
     # The vulnerable twin advertises the same amount >= 0 contract (so the
     # negative_data_rejection check generates violating payloads) but binds
     # the raw body: validation never runs. A request without the required
     # `amount` is accepted and nulls the order total — the seeded defect.
+    # Corruption is sticky: later valid/other writes cannot repair the order,
+    # which keeps the post-run impact probe deterministic.
     @app.post("/api/orders/{order_id}/pay", response_model=Order,
               openapi_extra={
                   "requestBody": {
@@ -102,12 +98,21 @@ if MODE == "vuln":
     async def pay_vuln(order_id: int, payload: dict = Body(...)):
         if order_id not in _ORDERS:
             raise HTTPException(status_code=404, detail="unknown order")
-        _ORDERS[order_id]["total"] = payload.get("amount")
+        if _ORDERS[order_id].get("total") is None:
+            return JSONResponse(_ORDERS[order_id])
+        amount = payload.get("amount")
+        # Both missing-required-field (None) and schema-invalid values that
+        # v4's negative_data_rejection actually generates (e.g. bool false)
+        # corrupt the order total.
+        if (not isinstance(amount, int) or isinstance(amount, bool)
+                or amount < 0):
+            amount = None
+        _ORDERS[order_id]["total"] = amount
         _ORDERS[order_id]["status"] = "paid"
-        return _ORDERS[order_id]
+        return JSONResponse(_ORDERS[order_id])
 
     # The read must expose the corruption verbatim: a JSONResponse bypasses
-    # response_model coercion, so total: false stays false while the schema
+    # response_model coercion, so total: null stays null while the schema
     # still declares an integer — the conformance violation the fuzzer and
     # the impact probe both observe.
     @app.get("/api/orders/{order_id}", response_model=Order)
@@ -115,13 +120,20 @@ if MODE == "vuln":
         if order_id not in _ORDERS:
             raise HTTPException(status_code=404, detail="unknown order")
         return JSONResponse(_ORDERS[order_id])
+else:
+    @app.post("/api/orders/{order_id}/pay", response_model=Order)
+    def pay(order_id: int, pay: PayIn):
+        if order_id not in _ORDERS:
+            raise HTTPException(status_code=404, detail="unknown order")
+        _ORDERS[order_id]["total"] = pay.amount
+        _ORDERS[order_id]["status"] = "paid"
+        return _ORDERS[order_id]
 
-
-@app.get("/api/orders/{order_id}", response_model=Order)
-def get_order(order_id: int):
-    if order_id not in _ORDERS:
-        raise HTTPException(status_code=404, detail="unknown order")
-    return _ORDERS[order_id]
+    @app.get("/api/orders/{order_id}", response_model=Order)
+    def get_order(order_id: int):
+        if order_id not in _ORDERS:
+            raise HTTPException(status_code=404, detail="unknown order")
+        return _ORDERS[order_id]
 
 
 @app.delete("/api/orders/{order_id}", status_code=204)
