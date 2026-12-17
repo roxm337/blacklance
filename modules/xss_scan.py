@@ -190,10 +190,15 @@ class XSSScan(BaseModule):
                 continue
             self.state.add_finding(
                 title="Dalfox XSS Candidate",
-                severity="HIGH",
+                # Unconfirmed scanner output: the tool's word is not proof the
+                # payload executed. Keep it in the queue at MEDIUM until our
+                # own reflection/browser oracle or a human confirms it.
+                severity="MEDIUM",
                 confidence="FIRM",
                 category="XSS",
-                description="Dalfox reported an XSS proof-of-concept candidate.",
+                description=(
+                    "Dalfox reported an XSS proof-of-concept candidate. "
+                    "Tool output, not a confirmed execution."),
                 evidence=[
                     str(item.get("url", "")),
                     str(item.get("payload", "")),
@@ -202,6 +207,7 @@ class XSSScan(BaseModule):
                 evidence_refs=[evidence_id],
                 asset_keys=[f"url:{item.get('url', '')}"],
                 remediation="Validate manually, encode output by context, and enforce CSP where appropriate.",
+                verified=False,
             )
 
         self.state.complete_module(self.id)

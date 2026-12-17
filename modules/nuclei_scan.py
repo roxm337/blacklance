@@ -392,20 +392,31 @@ class NucleiScan(BaseModule):
 
             # Create individual findings for HIGH/CRITICAL
             if severity in ("HIGH", "CRITICAL"):
+                template_severity = severity
                 confirmed, validation_note = (False, "")
                 if validated < 5:
                     validated += 1
                     confirmed, validation_note = await self._revalidate_match(
                         match, rate_limit)
+                # Only a template that fired twice independently keeps its
+                # claimed HIGH/CRITICAL severity. A single scanner match is a
+                # candidate and is downgraded to MEDIUM.
+                effective_severity = (template_severity if confirmed
+                                      else "MEDIUM")
                 self.state.add_finding(
-                    title=f"Nuclei [{severity}]: {match.get('name') or match.get('template_id')}",
-                    severity=severity,
+                    title=(f"Nuclei [{template_severity}"
+                           f"{'' if confirmed else ' candidate'}]: "
+                           f"{match.get('name') or match.get('template_id')}"),
+                    severity=effective_severity,
                     confidence="CONFIRMED" if confirmed else "FIRM",
                     category="Vulnerability Scan",
                     description=(
                         f"Nuclei template {match.get('template_id')} matched at "
                         f"{match.get('matched_at')}"
                         f"{' twice independently' if confirmed else ''}."
+                        + ("" if confirmed else
+                           " Single scanner match — downgraded to MEDIUM "
+                           "until independently confirmed.")
                     ),
                     evidence=[
                         f"Template: {match.get('template_id')}",

@@ -154,7 +154,10 @@ class UploadAudit(BaseModule):
                 else:
                     self.state.add_finding(
                         title=f"Stored Script via SVG Upload: {url}",
-                        severity="HIGH",
+                        # Stored but served non-executably: the file is there,
+                        # not a confirmed script execution. Keep it MEDIUM
+                        # until framing/execution is shown.
+                        severity="MEDIUM",
                         confidence="FIRM",
                         category="Stored XSS",
                         description=(

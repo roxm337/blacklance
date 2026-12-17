@@ -386,7 +386,10 @@ def test_nuclei_batch_timeout_keeps_earlier_batches(monkeypatch):
 
     assert result == "done"
     titles = [f["title"] for f in state.findings["findings"]]
-    assert "Nuclei [HIGH]: Exposed Panel" in titles
+    assert "Nuclei [HIGH candidate]: Exposed Panel" in titles
+    candidate = next(f for f in state.findings["findings"]
+                     if f["title"] == "Nuclei [HIGH candidate]: Exposed Panel")
+    assert candidate["severity"] == "MEDIUM"
     assert len(calls) >= 2, "later batches must still be attempted"
 
 
@@ -3675,7 +3678,7 @@ def test_response_audit_skips_own_record_with_session(monkeypatch):
 
 def test_upload_svg_served_as_attachment_is_firm(monkeypatch):
     """Stored intact but served as an attachment cannot execute inline:
-    HIGH/FIRM with the storage proven, not CONFIRMED execution."""
+    MEDIUM/FIRM with storage proven, never a HIGH/HIGH execution claim."""
     import re as _re
     import modules.upload_audit as upload_module
     from modules.upload_audit import UploadAudit
@@ -3714,6 +3717,7 @@ def test_upload_svg_served_as_attachment_is_firm(monkeypatch):
     assert len(stored) >= 1
     assert all(f["confidence"] == "FIRM" for f in stored), stored
     assert all(f["verified"] is False for f in stored), stored
+    assert all(f["severity"] == "MEDIUM" for f in stored), stored
 
 
 def test_idor_write_skips_non_json_records(monkeypatch):
