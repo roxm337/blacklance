@@ -10,7 +10,7 @@ from typing import Any
 from core.evidence_manifest import write_manifest
 from core.fingerprints import fingerprint as _fingerprint
 from core.fingerprints import finding_url as _finding_url
-from core.history import (annotate, annotate_assets,
+from core.history import (annotate, annotate_assets, coverage_retests,
                           load as load_history, regression,
                           save as save_history)
 from core.poc import write_pocs
@@ -211,12 +211,19 @@ def _write_report_bundle(state: Any, target: str) -> dict:
         a.get("key"): json.dumps([investigation_id, a.get("last_seen"), a.get("key")])
         for a in state.assets.get("nodes", [])}
     history_path = output_dir / "findings_history.json"
+    history = load_history(history_path, strict=True)
+    # Coverage-aware negative retests: only modules that completed in this
+    # assessment count as having re-tested their prior findings/assets.
+    coverage = coverage_retests(history,
+                                state.module.get("completed", []))
     annotated, updated, diff = annotate(
-        bundle["findings"], load_history(history_path, strict=True),
-        run_id=observation_id, observation_ids=finding_observations)
+        bundle["findings"], history,
+        run_id=observation_id, observation_ids=finding_observations,
+        retested=coverage["findings"])
     updated, asset_diff = annotate_assets(
         list(state.assets.get("nodes", [])), updated, run_id=observation_id,
-        observation_ids=asset_observations)
+        observation_ids=asset_observations,
+        retested=coverage["assets"])
     bundle["findings"] = annotated
     bundle["metadata"]["observation_id"] = observation_id
     paths["report"].write_text(render_markdown(bundle))
@@ -228,7 +235,8 @@ def _write_report_bundle(state: Any, target: str) -> dict:
     atomic_json(paths["sarif"], render_sarif(bundle))
     atomic_json(paths["defectdojo"], render_defectdojo(bundle))
     paths["regression"] = output_dir / f"{target}_regression.json"
-    atomic_json(paths["regression"], regression(bundle, diff, asset_diff))
+    atomic_json(paths["regression"],
+                regression(bundle, diff, asset_diff, coverage=coverage))
     paths["pocs"] = Path(write_pocs(state, target, bundle, output_dir)["dir"])
     save_history(history_path, updated)
     manifest = write_manifest(

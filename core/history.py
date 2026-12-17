@@ -159,9 +159,12 @@ def annotate_assets(assets: list, history: dict,
             status = "new"
             first_seen = stamp
             occurrences = 1
+        sources = sorted({str(source) for source
+                          in (asset.get("sources") or []) if str(source)})
         entry = {
             "type": asset.get("type", ""),
             "value": asset.get("value", ""),
+            "sources": sources,
             "first_seen": first_seen,
             "last_seen": previous["last_seen"] if same_run else stamp,
             "occurrences": occurrences,
@@ -185,7 +188,44 @@ def annotate_assets(assets: list, history: dict,
     return updated, diff
 
 
-def regression(bundle: dict, diff: dict, asset_diff: dict | None = None) -> dict:
+# Report/synthesis modules never observe target surface; their completion
+# must not count as negative-retest coverage for prior findings/assets.
+NON_COVERAGE_MODULES = frozenset({
+    "reporting", "risk_prioritization", "bounty_submission", "attack_planner",
+})
+
+
+def coverage_retests(history: dict, completed_modules,
+                     *, exclude=NON_COVERAGE_MODULES) -> dict:
+    """Derive coverage-aware negative-retest keys from completed modules.
+
+    - A prior finding is eligible only when the module that filed it was
+      completed in this assessment (and is not a report/synthesis module).
+    - A prior asset is eligible only when every source module recorded for it
+      completed; legacy entries with no recorded sources stay untested.
+    """
+    completed = {str(module) for module in (completed_modules or ())
+                 if str(module)}
+    completed -= {str(module) for module in (exclude or ())}
+    findings = set()
+    for fp, entry in (history.get("findings") or {}).items():
+        module_id = str(entry.get("module_id") or "")
+        if module_id and module_id in completed:
+            findings.add(fp)
+    assets = set()
+    for key, entry in (history.get("assets") or {}).items():
+        sources = entry.get("sources")
+        if not isinstance(sources, list):
+            continue
+        source_set = {str(source) for source in sources if str(source)}
+        if source_set and source_set <= completed:
+            assets.add(key)
+    return {"findings": findings, "assets": assets,
+            "completed_modules": sorted(completed)}
+
+
+def regression(bundle: dict, diff: dict, asset_diff: dict | None = None,
+               coverage: dict | None = None) -> dict:
     doc = {
         "target": (bundle.get("metadata") or {}).get("target"),
         "generated_at": (bundle.get("metadata") or {}).get("generated_at"),
@@ -203,5 +243,11 @@ def regression(bundle: dict, diff: dict, asset_diff: dict | None = None) -> dict
             "recurring": asset_diff["recurring"],
             "resolved": asset_diff["resolved"],
             "untested": asset_diff.get("untested", []),
+        }
+    if coverage is not None:
+        doc["coverage"] = {
+            "completed_modules": list(coverage.get("completed_modules") or []),
+            "retested_findings": len(coverage.get("findings") or ()),
+            "retested_assets": len(coverage.get("assets") or ()),
         }
     return doc
