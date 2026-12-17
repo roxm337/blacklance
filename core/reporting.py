@@ -87,6 +87,7 @@ def build_report_bundle(state: Any, target: str) -> dict:
     edges = list(state.assets.get("edges", []))
     evidence = list(state.evidence.get("items", []))
     runs = list(state.module.get("runs", []))
+    solves = list(state.module.get("solves", []))
 
     findings_sorted = sorted(
         findings,
@@ -121,6 +122,7 @@ def build_report_bundle(state: Any, target: str) -> dict:
             "findings": len(findings),
             "out_of_target_filtered": filtered,
             "evidence": len(evidence),
+            "solves": len(solves),
             "requests": summary["total_requests"],
             "waf_detected": summary["waf_detected"],
             "started_at": summary["started_at"],
@@ -153,6 +155,7 @@ def build_report_bundle(state: Any, target: str) -> dict:
             "count": len(evidence),
             "items": [_evidence_digest(item) for item in evidence],
         },
+        "solves": solves,
         "findings": findings_sorted,
     }
     return bundle
@@ -495,6 +498,7 @@ def render_markdown(bundle: dict) -> str:
 
     lines.extend(_render_evidence_index(bundle["evidence"]["items"]))
     lines.extend(_render_module_ledger(bundle["modules"]))
+    lines.extend(_render_solve_log(bundle.get("solves") or []))
     lines.extend(_render_visual_evidence(bundle["assets"]))
     lines.extend(_render_asset_inventory(bundle["assets"]))
     lines.extend([
@@ -683,6 +687,26 @@ def _render_module_ledger(modules: dict) -> list[str]:
             f"{_cell(run.get('module_id', ''))} | {_cell(run.get('status', ''))} | "
             f"{run.get('requests', 0)} | {run.get('assets_added', 0)} | "
             f"{run.get('findings_added', 0)} | {_cell(run.get('duration', ''))} |"
+        )
+    return lines
+
+
+def _render_solve_log(solves: list) -> list[str]:
+    lines = ["", "## Solved Challenges", ""]
+    if not solves:
+        lines.append("No challenge solves were recorded.")
+        return lines
+    lines.extend([
+        "| ID | Module | Challenge | Method | Recorded |",
+        "|---|---|---|---|---|",
+    ])
+    for item in solves:
+        lines.append(
+            f"| {_cell(item.get('id', ''))} | "
+            f"{_cell(item.get('module_id', ''))} | "
+            f"{_cell(item.get('challenge', ''))} | "
+            f"{_cell(item.get('method', ''))} | "
+            f"{_cell(_format_iso(item.get('recorded_at')))} |"
         )
     return lines
 

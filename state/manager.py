@@ -145,6 +145,8 @@ class StateManager:
             self.module[key] = migrated
         self.module.setdefault("runs", [])
         self.module.setdefault("completed_checks", [])
+        self.module.setdefault("solves", [])
+        self.module.setdefault("solve_seq", 0)
         self.findings.setdefault("findings", [])
         self.evidence.setdefault("items", [])
         self.module.setdefault("investigation_id", uuid.uuid4().hex)
@@ -278,6 +280,12 @@ class StateManager:
             if f.get("module_id") != module_id
         ]
         removed = before - len(self.findings["findings"])
+        solves = self.module.get("solves") or []
+        kept_solves = [s for s in solves
+                       if s.get("module_id") != module_id]
+        if len(kept_solves) != len(solves):
+            self.module["solves"] = kept_solves
+            self._dirty = True
         if removed:
             self.module["stats"]["total_findings"] = len(self.findings["findings"])
             self._dirty = True
@@ -612,6 +620,40 @@ class StateManager:
             self.module["stats"]["total_requests"] += 1
         self._dirty = True
 
+    def record_solve(self, challenge: str, detail: Optional[dict] = None, *,
+                     module_id: str = "", method: str = "",
+                     evidence_refs: Optional[list] = None) -> dict:
+        """Record an attributable challenge solve.
+
+        Distinct from a finding: a solve says the framework actually did the
+        thing (hidden path served, cross-account read proven, login bypassed)
+        and which module/method/evidence proved it. Stored in
+        `module.solves` so it rides the snapshot commit and report exports.
+        """
+        name = str(challenge or "").strip()
+        if not name:
+            return {}
+        try:
+            seq = int(self.module.get("solve_seq") or 0) + 1
+        except (TypeError, ValueError):
+            seq = len(self.module.get("solves") or []) + 1
+        self.module["solve_seq"] = seq
+        entry = {
+            "id": f"SOLVE-{seq:04d}",
+            "challenge": name,
+            "module_id": str(module_id or self.module.get("current") or ""),
+            "method": str(method or ""),
+            "detail": dict(detail or {}),
+            "evidence_refs": [str(ref) for ref in (evidence_refs or [])],
+            "recorded_at": self._now(),
+        }
+        self.module.setdefault("solves", []).append(entry)
+        audit = getattr(self, "audit", None)
+        if audit is not None:
+            audit.record("solve.recorded", entry)
+        self._dirty = True
+        return entry
+
     def record_request(self) -> None:
         """Count one wire request without inventing a completed check.
 
@@ -754,6 +796,7 @@ class StateManager:
             "waf_detected": self.module["waf"]["detected"],
             "total_requests": self.module["stats"]["total_requests"],
             "module_runs": self.module.get("runs", []),
+            "solves": list(self.module.get("solves", [])),
             "started_at": self.module["stats"]["started_at"],
             "last_action": self.module["stats"]["last_action"],
         }

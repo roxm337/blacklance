@@ -676,6 +676,14 @@ class IdorDiffer(BaseModule):
                     verified=True,
                     verification=row["verification"],
                 )
+                self.record_solve(
+                    f"Authorization canary proven: {canary['name']}",
+                    {"read_by": canary.get("read_by"),
+                     "created_by": canary.get("created_by"),
+                     "observed": canary.get("observed"),
+                     "cleanup": canary.get("cleanup_status")},
+                    method="authorization_matrix_canary",
+                )
         self.log(f"  authorization matrix: {len(matrix.report.cells)} cell(s), "
                  f"{len(matrix.report.violations())} leak(s), "
                  f"{sum(1 for c in matrix.report.canaries if c.get('proven'))} "
@@ -1524,6 +1532,15 @@ class IdorDiffer(BaseModule):
                     "The same check must run for every HTTP verb, not only GET."
                 ),
                 verified=result.attributed,
+            )
+            self.record_solve(
+                f"IDOR/BOLA {result.kind} proven: "
+                f"{result.attacker}->{result.victim}",
+                {"url": result.template.url,
+                 "object": result.object_ref,
+                 "kind": result.kind,
+                 "victim_markers": list(result.shared_markers or [])[:5]},
+                method="idor_cross_identity",
             )
             reported += 1
         return reported

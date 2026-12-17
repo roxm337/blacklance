@@ -1,6 +1,5 @@
 """Base module class that all modules inherit from."""
 
-import asyncio
 import logging
 import yaml
 from pathlib import Path
@@ -8,8 +7,8 @@ from typing import Optional
 from core.keyvault import KeyVault
 from core.verification_oracle import configure_oob, make_oob_client
 from state.manager import StateManager
-from tools.wrappers import (bash, configure_http_session,
-                           configure_request_observer, curl, dig, whois_lookup)
+from tools.wrappers import (configure_http_session,
+                           configure_request_observer, curl, dig)
 from tools.external import configure_tool_backend
 
 logger = logging.getLogger("osint-agent")
@@ -67,6 +66,13 @@ class BaseModule:
         scheme = str(target.get("scheme") or "").strip().rstrip(":")
         return f"{scheme or 'https'}://{self.domain}".rstrip("/")
 
+    def record_solve(self, challenge: str, detail: dict | None = None, *,
+                     method: str = "", evidence_refs=None):
+        """Log that this module demonstrably solved a target challenge."""
+        return self.state.record_solve(
+            challenge, detail, module_id=self.id, method=method,
+            evidence_refs=evidence_refs)
+
     def in_scope(self, url: str) -> bool:
         """Target-host containment, including confirmed origin IPs/ports."""
         from core.probe_targets import confirmed_origin_ips, in_scope_url
@@ -89,7 +95,6 @@ class BaseModule:
 
         # Track WAF signals
         block_codes = self.waf_config.get("block_codes", [503, 429])
-        honeypot_codes = self.waf_config.get("honeypot_codes", [500])
 
         if status in block_codes:
             self.state.record_waf_block(url, status)

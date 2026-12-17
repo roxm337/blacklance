@@ -187,6 +187,12 @@ class AuthBypass(BaseModule):
                         verification={"method": "sqli_auth_bypass_differential",
                                       "url": endpoint,
                                       "token_captured": bool(token)})
+                    self.record_solve(
+                        "Login bypassed via SQL injection",
+                        {"endpoint": endpoint, "field": field,
+                         "role": role, "token_captured": bool(token)},
+                        method="sqli_auth_bypass_differential",
+                    )
                     return True
         return False
 

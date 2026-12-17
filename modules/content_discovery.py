@@ -250,6 +250,13 @@ class ContentDiscovery(BaseModule):
                 verification={"method": "ffuf_dominant_group_served",
                               "url": served[0]["url"] if served else ""},
             )
+            self.record_solve(
+                f"Hidden path served: {served[0]['url']}",
+                {"count": len(served),
+                 "urls": [h["url"] for h in served[:10]]},
+                method="ffuf_dominant_group_served",
+                evidence_refs=[evidence_id],
+            )
 
         if protected:
             self.state.add_finding(
