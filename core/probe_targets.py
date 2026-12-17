@@ -11,6 +11,7 @@ carry an `{id}` path placeholder — `inject_param` fills those in place.
 modules that only speak query strings ignore it.
 """
 
+import json
 from urllib.parse import parse_qsl, urlparse
 
 
@@ -140,6 +141,40 @@ def in_scope_url(url: str, base_url: str, domain: str,
     if _same_host(host, base_url, domain):
         return True
     return bool(host and host in (origin_ips or set()))
+
+
+def point_request(point: dict, value: str) -> dict:
+    """Build one injected request for a probe point.
+
+    Query/path points reuse `inject_param` and keep their method. Body points
+    (POST/PUT/PATCH carrying `json_body` with the parameter absent from the
+    URL) build an application/json object containing every declared body
+    field with the target field set to `value`.
+
+    Returns {"url", "method", "headers", "data", "location"} where location
+    is "query", "path" or "body".
+    """
+    from core.validators import inject_param
+
+    url = str(point.get("url") or "")
+    param = str(point.get("param") or "")
+    method = str(point.get("method") or "GET").upper()
+    parsed = urlparse(url)
+    placeholder = "{" + param + "}"
+    in_url = placeholder in parsed.path or any(
+        name == param
+        for name, _ in parse_qsl(parsed.query, keep_blank_values=True))
+    body_names = [str(name) for name in (point.get("json_body") or [])
+                  if name]
+    if method != "GET" and body_names and not in_url:
+        body = {name: "1" for name in body_names}
+        body[param] = value
+        return {"url": url, "method": method,
+                "headers": {"Content-Type": "application/json"},
+                "data": json.dumps(body), "location": "body"}
+    location = "path" if placeholder in parsed.path else "query"
+    return {"url": inject_param(url, param, value), "method": method,
+            "headers": {}, "data": "", "location": location}
 
 
 def iter_probe_points(state, base_url: str, domain: str,

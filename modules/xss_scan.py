@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from urllib.parse import parse_qsl, urlparse
 
-from core.validators import inject_param
+from core.probe_targets import point_request
 from core.verification_oracle import looks_unsanitized
 from modules.base import BaseModule
 from tools.external import dalfox_scan, tool_available
@@ -15,6 +15,21 @@ from tools.wrappers import curl
 # Backward-compatible alias: the shared oracle lives in core now.
 def _looks_unsanitized(body: str, payload: str, marker: str) -> bool:
     return looks_unsanitized(body, payload, marker)
+
+
+async def _send_request(req: dict) -> dict:
+    """Send one `point_request()` result; GET keeps the old call shape."""
+    kwargs = {"output": "full"}
+    if req.get("method") and req["method"] != "GET":
+        kwargs["method"] = req["method"]
+    if req.get("headers"):
+        kwargs["headers"] = req["headers"]
+    if req.get("data"):
+        kwargs["data"] = req["data"]
+    try:
+        return await curl(req["url"], **kwargs)
+    except Exception:
+        return {"status": 0, "body": ""}
 
 
 class XSSScan(BaseModule):
@@ -213,12 +228,11 @@ class XSSScan(BaseModule):
         url = point["url"]
         param = point["param"]
         marker = f"osintxss{secrets.token_hex(4)}"
-        marker_url = inject_param(url, param, marker)
-        marker_result = await curl(marker_url, output="full")
+        marker_req = point_request(point, marker)
+        marker_result = await _send_request(marker_req)
         marker_body = marker_result.get("body", "")
         if marker not in marker_body:
             return None
-
 
         # Payload ladder: element injection first, then attribute breakout,
         # then JS-string breakout. Each carries its own execution marker so
@@ -231,11 +245,16 @@ class XSSScan(BaseModule):
             f"'-document.body.append(`{exec_marker}`.repeat(2))- appeals'",
         ]
         for payload in payloads:
-            payload_url = inject_param(url, param, payload)
-            payload_result = await curl(payload_url, output="full")
+            payload_req = point_request(point, payload)
+            payload_url = payload_req["url"]
+            payload_result = await _send_request(payload_req)
             body = payload_result.get("body", "")
+            location = ("JSON body" if payload_req.get("location") == "body"
+                        else "query")
 
-            if browser_available:
+            # Browser confirmation navigates a URL; POST/JSON body vectors
+            # need a different witness, so stay at reflected FIRM here.
+            if browser_available and payload_req.get("location") != "body":
                 executed = await _browser_confirms_execution(payload_url, expected, self.config)
                 if executed:
                     return {
@@ -254,7 +273,8 @@ class XSSScan(BaseModule):
                     "payload": payload,
                     "test_url": payload_url,
                     "confidence": "FIRM",
-                    "evidence": "Payload reflected with executable HTML/JS metacharacters unsanitized",
+                    "evidence": (f"Payload reflected ({location}) with executable "
+                                 "HTML/JS metacharacters unsanitized"),
                 }
 
         return None
@@ -320,7 +340,6 @@ class XSSScan(BaseModule):
                 evidence = (f"Header {header_name} reflected with executable "
                             f"HTML/JS metacharacters unsanitized")
                 if browser_available:
-                    from urllib.parse import quote
                     witness = await _browser_confirms_execution(
                         url, marker * 2, self.config,
                         extra_headers={header_name: payload})
@@ -342,15 +361,17 @@ class XSSScan(BaseModule):
     def _candidate_injection_points(self) -> list[dict]:
         # One shared builder for every testing module: parameter assets,
         # swagger-derived endpoints ({id} templates included), and crawled
-        # query URLs — all in-scope. GET-only here; POST/JSON bodies need
-        # body injection this pass does not do.
+        # query URLs — all in-scope. Query/path points and declared JSON-body
+        # POST/PUT/PATCH points are both included.
         from core.probe_targets import iter_probe_points
         points = iter_probe_points(self.state, self.base_url, self.domain)
         raw_url = str(self.config.get("target", {}).get("raw_url", "")).strip()
         if raw_url:
             self._add_url_points(raw_url, points, {
                 (p["url"], p["param"]) for p in points}, "raw_target")
-        return [p for p in points if p.get("method", "GET") == "GET"]
+        return [p for p in points
+                if str(p.get("method", "GET")).upper()
+                in ("GET", "POST", "PUT", "PATCH")]
 
     def _add_url_points(self, url: str, points: list[dict], seen: set, source: str):
         parsed = urlparse(url)

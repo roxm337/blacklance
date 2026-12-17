@@ -39,7 +39,7 @@ from __future__ import annotations
 import asyncio as _asyncio
 import json as _json
 
-from core.validators import inject_param
+from core.probe_targets import iter_probe_points, point_request
 from modules.base import BaseModule
 from tools.wrappers import curl
 
@@ -260,7 +260,8 @@ class SSRFScan(BaseModule):
         if not corr_id or "invalid" in callback:
             return {**point, "grade": "silent", "corr": "", "marker": ""}
 
-        probe_url = inject_param(point["url"], point["param"], callback)
+        req = point_request(point, callback)
+        probe_url = req["url"]
         # Drain stale session lines first: DNS hits carry no path, so a
         # previous probe's late interaction must not be attributed here.
         try:
@@ -268,8 +269,15 @@ class SSRFScan(BaseModule):
         except Exception:
             pass
         body = ""
+        kwargs = {"output": "full", "timeout": 15}
+        if req.get("method") and req["method"] != "GET":
+            kwargs["method"] = req["method"]
+        if req.get("headers"):
+            kwargs["headers"] = req["headers"]
+        if req.get("data"):
+            kwargs["data"] = req["data"]
         try:
-            result = await curl(probe_url, output="full", timeout=15)
+            result = await curl(probe_url, **kwargs)
             body = str(result.get("body", "") or "")[:20000]
         except Exception:
             pass
@@ -353,21 +361,21 @@ class SSRFScan(BaseModule):
         return ""
 
     def _candidate_points(self, names: tuple) -> list[dict]:
-        from core.probe_targets import iter_probe_points
         points = []
         seen = set()
         for point in iter_probe_points(self.state, self.base_url,
                                        self.domain):
-            if point.get("method", "GET") != "GET":
+            method = str(point.get("method", "GET")).upper()
+            if method not in ("GET", "POST", "PUT", "PATCH"):
                 continue
             param = str(point.get("param", "") or "").lower()
             if param not in names:
                 continue
-            key = (point.get("url", ""), param)
+            key = (point.get("url", ""), param, method)
             if key in seen:
                 continue
             seen.add(key)
-            points.append({"url": point["url"], "param": point["param"]})
+            points.append(dict(point))
         return points
 
     def _cfg(self) -> dict:

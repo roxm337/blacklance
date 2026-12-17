@@ -8,7 +8,7 @@ the same shape stays literal. A reflection of the raw payload is
 evidence of nothing — it is the evaluation that counts.
 """
 
-from core.probe_targets import iter_probe_points
+from core.probe_targets import iter_probe_points, point_request
 from core.waf_evasion import (encoded_variants, is_payload_blocked,
                               payload_block_codes, raw_param_url,
                               ssti_variants)
@@ -75,7 +75,8 @@ class SSTIScan(BaseModule):
     async def run(self) -> str:
         points = [p for p in iter_probe_points(
             self.state, self.base_url, self.domain)
-            if p.get("method", "GET") == "GET" and p["param"]]
+            if str(p.get("method", "GET")).upper()
+            in ("GET", "POST", "PUT", "PATCH") and p["param"]]
         if not points:
             self.state.skip_module(self.id, "no parameterized URLs")
             return "skipped"
@@ -109,8 +110,18 @@ class SSTIScan(BaseModule):
         return cfg if isinstance(cfg, dict) else {}
 
     async def _fetch(self, url: str) -> dict:
+        return await self._fetch_req({"url": url, "method": "GET"})
+
+    async def _fetch_req(self, req: dict) -> dict:
+        kwargs = {"output": "full", "timeout": 15}
+        if req.get("method") and req["method"] != "GET":
+            kwargs["method"] = req["method"]
+        if req.get("headers"):
+            kwargs["headers"] = req["headers"]
+        if req.get("data"):
+            kwargs["data"] = req["data"]
         try:
-            result = await curl(url, output="full", timeout=15)
+            result = await curl(req["url"], **kwargs)
         except Exception:
             return {"status": 0, "body": ""}
         return {"status": result.get("status", 0),
@@ -128,9 +139,9 @@ class SSTIScan(BaseModule):
         injected. A reflected payload without an engine signature is
         still nothing.
         """
-        from core.validators import inject_param
         url, param = point["url"], point["param"]
-        control = await self._fetch(inject_param(url, param, CONTROL_STRING))
+        control = await self._fetch_req(
+            point_request(point, CONTROL_STRING))
         if control["status"] not in (200, 201):
             return False
         control_body = control["body"]
@@ -142,20 +153,22 @@ class SSTIScan(BaseModule):
             # passed the old single-sample test because its price/date noise
             # happened to carry one extra "49".
             control_counts = [control_body.count("49")]
-            repeat = await self._fetch(
-                inject_param(url, param, CONTROL_STRING))
+            repeat = await self._fetch_req(
+                point_request(point, CONTROL_STRING))
             if repeat["status"] in (200, 201):
                 control_counts.append(repeat["body"].count("49"))
             control_count = max(control_counts)
             for label, payload in SSTI_PAYLOADS:
-                response = await self._fetch(inject_param(url, param, payload))
+                response = await self._fetch_req(
+                    point_request(point, payload))
                 if (self._waf_adaptive()
                         and is_payload_blocked(response, self._block_codes())):
                     bypass = await self._bypass(
-                        url, param, payload, control_count,
+                        point, payload, control_count,
                         response.get("status"))
                     if bypass:
-                        confirmation = await self._fetch(bypass["test_url"])
+                        confirmation = await self._fetch_req(
+                            bypass["request"])
                         if self._evaluated(confirmation, control_count,
                                            payload):
                             self._file_evaluation(label, payload, url, param,
@@ -167,7 +180,8 @@ class SSTIScan(BaseModule):
                 # Two identical payload requests, both above the loudest
                 # control: a single dynamic fluctuation cannot manufacture
                 # the finding.
-                second = await self._fetch(inject_param(url, param, payload))
+                second = await self._fetch_req(
+                    point_request(point, payload))
                 if self._evaluated(response, control_count, payload) \
                         and self._evaluated(second, control_count, payload):
                     self._file_evaluation(label, payload, url, param,
@@ -176,7 +190,7 @@ class SSTIScan(BaseModule):
 
         if not error_based:
             return False
-        return await self._test_errors(url, param, control_body)
+        return await self._test_errors(point, control_body)
 
     def _file_evaluation(self, label: str, payload: str, url: str, param: str,
                          body: str, bypass: dict | None = None) -> None:
@@ -217,7 +231,7 @@ class SSTIScan(BaseModule):
             verification=verification,
         )
 
-    async def _bypass(self, url: str, param: str, payload: str,
+    async def _bypass(self, point: dict, payload: str,
                       control_count: int,
                       blocked_status=None) -> dict | None:
         """Re-send a blocked probe with semantics-preserving mutations.
@@ -225,18 +239,21 @@ class SSTIScan(BaseModule):
         A 200 alone is not a bypass: the caller's oracle (49 more than the
         control, payload absent) must fire on the mutated response.
         """
-        from core.validators import inject_param
-
+        url, param = point["url"], point["param"]
         codes = self._block_codes()
         for name, value in ssti_variants(payload):
-            candidate = inject_param(url, param, value)
-            result = await self._fetch(candidate)
+            req = point_request(point, value)
+            result = await self._fetch_req(req)
             if is_payload_blocked(result, codes):
                 continue
             if self._evaluated(result, control_count, payload):
-                return {"mutation": name, "test_url": candidate,
-                        "body": result["body"],
+                return {"mutation": name, "test_url": req["url"],
+                        "request": req, "body": result["body"],
                         "blocked_status": blocked_status}
+        # URL-encoding mutations only exist for query-string vectors; a JSON
+        # body payload already travels as an encoded JSON string.
+        if point_request(point, payload).get("location") == "body":
+            return None
         for name, wire in encoded_variants(payload):
             candidate = raw_param_url(url, param, wire)
             result = await self._fetch(candidate)
@@ -244,6 +261,8 @@ class SSTIScan(BaseModule):
                 continue
             if self._evaluated(result, control_count, payload):
                 return {"mutation": name, "test_url": candidate,
+                        "request": {"url": candidate, "method": "GET",
+                                    "headers": {}, "data": ""},
                         "body": result["body"],
                         "blocked_status": blocked_status}
         return None
@@ -261,16 +280,15 @@ class SSTIScan(BaseModule):
     def _block_codes(self) -> set:
         return payload_block_codes(self.config)
 
-    async def _test_errors(self, url: str, param: str,
-                           control_body: str) -> bool:
+    async def _test_errors(self, point: dict, control_body: str) -> bool:
         """Blind oracle: the template engine's exception names our marker."""
         import secrets
-        from core.validators import inject_param
 
         marker = f"zz{secrets.token_hex(4)}"
+        url, param = point["url"], point["param"]
         for label, template, signatures in ERROR_PROBES:
             payload = template.replace("{mark}", marker)
-            response = await self._fetch(inject_param(url, param, payload))
+            response = await self._fetch_req(point_request(point, payload))
             body = response["body"]
             if not body or body == control_body:
                 continue

@@ -1,5 +1,7 @@
 """Stage 5: Authorized SQL injection scanning with sqlmap."""
 
+import json
+
 from core.deadline import deadline_reached
 from modules.base import BaseModule
 from tools.external import sqlmap_scan, tool_available
@@ -19,9 +21,12 @@ class SQLiScan(BaseModule):
             return "skipped"
 
         urls = self._candidate_urls()
-        if not urls:
+        body_targets = self._candidate_body_targets()
+        if not urls and not body_targets:
             self.state.skip_module(self.id, "no parameterized URLs")
             return "skipped"
+        targets = [t if isinstance(t, dict) else {"url": t} for t in urls]
+        targets.extend(body_targets)
 
         # sqlmap can only prove a blind injection out of band, and it needs a
         # full interactsh-compatible server (not just a callback domain) to do
@@ -38,16 +43,28 @@ class SQLiScan(BaseModule):
         escalated = 0
         attempted = 0
         stopped = 0
-        for index, url in enumerate(urls):
+        for index, target in enumerate(targets):
+            url = target["url"]
             if deadline_reached():
-                stopped = len(urls) - index
+                stopped = len(targets) - index
                 break
-            result = await sqlmap_scan(url, timeout=600,
-                                       interactsh_url=interactsh_url,
-                                       risk=1, level=1,
-                                       cookie=cookie, headers=extra_headers)
+            scan_kwargs = {
+                "timeout": 600, "interactsh_url": interactsh_url,
+                "risk": 1, "level": 1, "cookie": cookie,
+                "headers": extra_headers,
+            }
+            target_headers = extra_headers
+            if target.get("data"):
+                scan_kwargs["data"] = target["data"]
+                scan_kwargs["method"] = target.get("method", "POST")
+                if "content-type:" not in (target_headers or "").lower():
+                    target_headers = ((target_headers + "\n")
+                                      if target_headers else "") + \
+                        "Content-Type: application/json"
+                scan_kwargs["headers"] = target_headers
+            result = await sqlmap_scan(url, **scan_kwargs)
             if result.get("error") == "deadline_exceeded":
-                stopped = len(urls) - index
+                stopped = len(targets) - index
                 break
             attempted += 1
             batch = result.get("results", []) or []
@@ -61,10 +78,10 @@ class SQLiScan(BaseModule):
                 escalated += 1
                 self.log(f"  Escalating {url} to risk/level 3 "
                          f"({escalated}/{max_escalations or '∞'})...")
-                result = await sqlmap_scan(url, timeout=600,
-                                           interactsh_url=interactsh_url,
-                                           risk=3, level=3,
-                                           cookie=cookie, headers=extra_headers)
+                esc_kwargs = dict(scan_kwargs)
+                esc_kwargs["risk"] = 3
+                esc_kwargs["level"] = 3
+                result = await sqlmap_scan(url, **esc_kwargs)
                 batch = result.get("results", []) or batch
             total.extend(batch)
             if result.get("oast"):
@@ -86,14 +103,14 @@ class SQLiScan(BaseModule):
             )
 
         if stopped:
-            self.log(f"  Deadline reached after {attempted}/{len(urls)} "
+            self.log(f"  Deadline reached after {attempted}/{len(targets)} "
                      f"target(s); {stopped} not tested")
             self.state.add_evidence(
                 self.id,
                 "coverage",
                 self.domain,
                 {
-                    "targets": len(urls),
+                    "targets": len(targets),
                     "tested": attempted,
                     "not_tested": stopped,
                     "partial": True,
@@ -135,7 +152,7 @@ class SQLiScan(BaseModule):
         self.log(
             f"SQL injection candidates: {len(total)}"
             f" ({len(oast_urls)} out-of-band confirmed, "
-            f"{attempted}/{len(urls)} targets tested)"
+            f"{attempted}/{len(targets)} targets tested)"
         )
         return "done"
 
@@ -179,15 +196,40 @@ class SQLiScan(BaseModule):
         return cookie, extra
 
     def _candidate_urls(self) -> list[str]:
-        from core.probe_targets import iter_probe_points
-        from core.validators import inject_param
+        from core.probe_targets import iter_probe_points, point_request
         urls = []
         for point in iter_probe_points(self.state, self.base_url, self.domain):
-            if point.get("method", "GET") != "GET":
+            method = str(point.get("method", "GET")).upper()
+            if method not in ("GET", "POST", "PUT", "PATCH"):
                 continue
-            # inject_param appends query params and fills {id} path
-            # placeholders in place, so templates arrive concrete.
-            candidate = inject_param(point["url"], point["param"], "1")
+            req = point_request(point, "1")
+            if req.get("location") == "body":
+                continue
+            candidate = req["url"]
             if candidate not in urls:
                 urls.append(candidate)
         return urls
+
+    def _candidate_body_targets(self) -> list[dict]:
+        """POST/PUT/PATCH JSON-body points with sqlmap's `*` injection mark."""
+        from core.probe_targets import iter_probe_points, point_request
+        targets = []
+        seen = set()
+        for point in iter_probe_points(self.state, self.base_url, self.domain):
+            method = str(point.get("method", "GET")).upper()
+            if method not in ("POST", "PUT", "PATCH"):
+                continue
+            if point_request(point, "1").get("location") != "body":
+                continue
+            names = [str(n) for n in (point.get("json_body") or []) if n] \
+                or [point["param"]]
+            body = {name: "1" for name in names}
+            body[point["param"]] = "*"
+            data = json.dumps(body)
+            key = (point["url"], method, data)
+            if key in seen:
+                continue
+            seen.add(key)
+            targets.append({"url": point["url"], "method": method,
+                            "data": data})
+        return targets
