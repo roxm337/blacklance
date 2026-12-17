@@ -852,6 +852,7 @@ def test_port_scan_proves_or_downgrades_critical_ports(monkeypatch):
 
     monkeypatch.setattr(port_module, "naabu_scan", fake_naabu)
     monkeypatch.setattr(port_module, "run_command", fake_run_command)
+    monkeypatch.setattr(port_module, "tool_available", lambda name: True)
     state = _state()
     state.add_asset("ip", "ip:203.0.113.9", "203.0.113.9",
                     confidence="CONFIRMED", sources=["test"], attrs={})
@@ -890,6 +891,7 @@ def test_port_scan_unproven_critical_steps_down(monkeypatch):
 
     monkeypatch.setattr(port_module, "naabu_scan", fake_naabu)
     monkeypatch.setattr(port_module, "run_command", fake_run_command)
+    monkeypatch.setattr(port_module, "tool_available", lambda name: True)
     state = _state()
     state.add_asset("ip", "ip:203.0.113.9", "203.0.113.9",
                     confidence="CONFIRMED", sources=["test"], attrs={})

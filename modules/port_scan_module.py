@@ -3,7 +3,7 @@
 import re
 import time
 from modules.base import BaseModule
-from tools.external import naabu_scan, run_command
+from tools.external import naabu_scan, run_command, tool_available
 from tools.wrappers import curl
 
 
@@ -135,6 +135,10 @@ class PortScan(BaseModule):
         if not targets:
             self.log("No IPs to scan.")
             self.state.skip_module(self.id, "no IPs")
+            return "skipped"
+        if not tool_available("naabu") and not tool_available("nmap"):
+            self.log("Neither naabu nor nmap is installed — port scan skipped.")
+            self.state.skip_module(self.id, "naabu/nmap unavailable")
             return "skipped"
 
         # Deduplicate and limit to reasonable count
@@ -348,6 +352,8 @@ class PortScan(BaseModule):
                                    ) -> tuple[bool, list[str]]:
         """Prove anonymous access to a service, read-only, bounded."""
         if port in VERIFY_NMAP_SCRIPTS:
+            if not tool_available("nmap"):
+                return False, []
             script, marker = VERIFY_NMAP_SCRIPTS[port]
             try:
                 result = await run_command(
@@ -379,29 +385,33 @@ class PortScan(BaseModule):
 
     async def _scan_ip(self, target_ip: str) -> list:
         """Scan a single IP — naabu first, then nmap with -sV."""
+        have_nmap = tool_available("nmap")
         # Try naabu for fast port discovery
         naabu_results = await naabu_scan(target_ip, ports="top-1000", timeout=180)
         if naabu_results:
             ports_open = [r["port"] for r in naabu_results if r.get("port")]
-            if ports_open:
+            if ports_open and have_nmap:
                 # Run nmap -sV on discovered ports only for version detection
                 port_list = ",".join(str(p) for p in ports_open)
                 result = await run_command(
                     ["nmap", "-sV", "-p", port_list, target_ip],
                     timeout=180,
                 )
-                parsed = self._parse_nmap(result["stdout"])
+                parsed = self._parse_nmap(result.get("stdout", ""))
                 if parsed:
                     return parsed
             return [{"port": r["port"], "service": "unknown", "state": "open"}
                     for r in naabu_results]
 
+        if not have_nmap:
+            self.log(f"  {target_ip}: nmap missing — service detection skipped")
+            return []
         # Fallback to full nmap -sV top-1000
         result = await run_command(
             ["nmap", "-sV", "--top-ports", "1000", target_ip],
             timeout=300,
         )
-        return self._parse_nmap(result["stdout"])
+        return self._parse_nmap(result.get("stdout", ""))
 
     def _parse_nmap(self, text: str) -> list:
         ports = []

@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 
 from modules.base import BaseModule
 from tools.external import run_command
-from tools.wrappers import cert_info, curl, tls_protocols
+from tools.wrappers import cert_info, curl, tls_protocols, _missing
 
 
 WEAK_PROTOCOLS = {"ssl2": "CRITICAL", "ssl3": "HIGH", "tls1": "MEDIUM", "tls1_1": "MEDIUM"}
@@ -85,6 +85,10 @@ class TLSAudit(BaseModule):
         # 1. Certificate details
         cert = await cert_info(host, port)
         protocols = await tls_protocols(host, port)
+        if str(cert.get("error", "")).startswith("missing:") or \
+                str(protocols.get("error", "")).startswith("missing:"):
+            self.log(f"  {host}:{port}: openssl missing — TLS audit skipped")
+            return
 
         # 2. Certificate expiry check
         not_after = cert.get("notafter", cert.get("not after", ""))
@@ -352,6 +356,8 @@ class TLSAudit(BaseModule):
 
     async def _negotiated_weak_cipher(self, host: str, port: int) -> str:
         """Offer only weak ciphers; return the negotiated name or ''."""
+        if _missing("openssl"):
+            return ""
         try:
             result = await run_command(
                 ["openssl", "s_client", "-connect", f"{host}:{port}",

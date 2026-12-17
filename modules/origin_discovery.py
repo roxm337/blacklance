@@ -15,7 +15,7 @@ import re
 from core.validators import is_routable_ip
 from modules.base import BaseModule
 from tools.external import run_command
-from tools.wrappers import crtsh, curl, dig, securitytrails_history_dns
+from tools.wrappers import crtsh, curl, dig, securitytrails_history_dns, _missing
 
 
 CDN_BYPASS_HEADERS = [
@@ -330,6 +330,11 @@ class OriginDiscovery(BaseModule):
 
     async def _tls_probe(self, ip: str) -> tuple:
         """Fetch via openssl s_client with SNI; parse status/body/SANs."""
+        if _missing("openssl"):
+            if not getattr(self, "_openssl_missing_logged", False):
+                self.log("  openssl missing — HTTPS origin probe skipped")
+                self._openssl_missing_logged = True
+            return 0, "", []
         request = (f"GET / HTTP/1.0\r\nHost: {self.domain}\r\n"
                    f"Connection: close\r\n\r\n")
         try:

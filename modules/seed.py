@@ -2,7 +2,7 @@
 
 import re
 from modules.base import BaseModule
-from tools.wrappers import dig_all, whois_lookup, rdap_lookup, crtsh, bash, asn_lookup
+from tools.wrappers import dig_all, whois_lookup, rdap_lookup, crtsh, bash, asn_lookup, _missing
 
 
 class SeedDiscovery(BaseModule):
@@ -151,7 +151,7 @@ class SeedDiscovery(BaseModule):
             self.log(f"  CT logs: {len(seen_names)} unique names")
 
         # 7. Reverse DNS
-        for ip in ipv4s[:5]:
+        for ip in (ipv4s[:5] if not _missing("dig") else []):
             ptr_result = await bash(f"dig +short -x {ip} 2>/dev/null")
             ptr = ptr_result["stdout"].strip().rstrip(".")
             if ptr and ptr != ip:
@@ -164,7 +164,7 @@ class SeedDiscovery(BaseModule):
                 self.state.add_edge(f"ip:{ip}", f"ptr:{ip}", "HAS_PTR")
 
         # 8. Zone transfer — real success requires actual records returned
-        ns_servers = dns.get("NS", [])
+        ns_servers = dns.get("NS", []) if not _missing("dig") else []
         if ns_servers:
             ns = ns_servers[0].rstrip(".")
             zt_result = await bash(f"dig AXFR {self.domain} @{ns} 2>/dev/null")

@@ -757,6 +757,8 @@ async def whois_lookup(query: str) -> dict:
 
 async def rdap_lookup(domain: str) -> dict:
     """RDAP lookup — structured JSON alternative to WHOIS."""
+    if _missing("curl"):
+        return {"domain": domain, "raw": {}, "error": "missing: curl"}
     result = await bash(
         f"curl -s 'https://rdap.org/domain/{shlex.quote(str(domain or ''))}' "
         f"--max-time 10 -H 'Accept: application/json' 2>/dev/null || true"
@@ -799,6 +801,8 @@ async def rdap_lookup(domain: str) -> dict:
 
 async def crtsh(domain: str) -> list:
     """Query certificate transparency logs via crt.sh."""
+    if _missing("curl"):
+        return []
     result = await bash(
         f"curl -s 'https://crt.sh/?q=%25.{shlex.quote(str(domain or ''))}&output=json' "
         f"--max-time 20"
@@ -814,6 +818,8 @@ async def crtsh(domain: str) -> list:
 
 async def otx_passive_dns(domain: str) -> list:
     """Query OTX AlienVault for passive DNS/subdomain data."""
+    if _missing("curl"):
+        return []
     result = await bash(
         f"curl -s 'https://otx.alienvault.com/api/v1/indicators/domain/{shlex.quote(str(domain or ''))}/passive_dns' "
         f"--max-time 15 -H 'User-Agent: Mozilla/5.0' 2>/dev/null || true"
@@ -844,6 +850,8 @@ async def urlscan_search(domain: str, api_key: str = "") -> list:
 
 async def hackertarget_hostsearch(domain: str) -> list:
     """HackerTarget host search API (free tier)."""
+    if _missing("curl"):
+        return []
     result = await bash(
         f"curl -s 'https://api.hackertarget.com/hostsearch/?q={shlex.quote(str(domain or ''))}' "
         f"--max-time 15 2>/dev/null || true"
@@ -1313,6 +1321,8 @@ async def tls_protocols(host: str, port: int = 443) -> dict:
 async def wayback_cdx(domain: str, limit: int = 5000,
                        output_fields: str = "timestamp,original,statuscode,mimetype") -> list:
     """Query Wayback Machine CDX API for historical URLs."""
+    if _missing("curl"):
+        return []
     result = await bash(
         f"curl -s 'https://web.archive.org/cdx/search/cdx?url={shlex.quote(str(domain or ''))}/*"
         f"&output=json&limit={int(limit)}&fl={shlex.quote(str(output_fields))}&collapse=urlkey' "
@@ -1478,23 +1488,28 @@ async def shodan_host(ip: str, api_key: str) -> dict:
 
 async def asn_lookup(ip: str) -> dict:
     """Look up ASN info for an IP using multiple sources."""
+    have_curl = not _missing("curl")
     # Primary: ipinfo.io (no key needed for basic)
-    result = await bash(
-        f"curl -s 'https://ipinfo.io/{shlex.quote(str(ip or ''))}/json' --max-time 10 2>/dev/null || true"
-    )
-    try:
-        data = json.loads(result["stdout"])
-        return {
-            "ip": ip,
-            "asn": data.get("org", "").split(" ")[0],
-            "org": " ".join(data.get("org", "").split(" ")[1:]),
-            "country": data.get("country", ""),
-            "city": data.get("city", ""),
-            "hostname": data.get("hostname", ""),
-            "raw": data,
-        }
-    except (json.JSONDecodeError, TypeError):
-        pass
+    if have_curl:
+        result = await bash(
+            f"curl -s 'https://ipinfo.io/{shlex.quote(str(ip or ''))}/json' --max-time 10 2>/dev/null || true"
+        )
+        try:
+            data = json.loads(result["stdout"])
+            return {
+                "ip": ip,
+                "asn": data.get("org", "").split(" ")[0],
+                "org": " ".join(data.get("org", "").split(" ")[1:]),
+                "country": data.get("country", ""),
+                "city": data.get("city", ""),
+                "hostname": data.get("hostname", ""),
+                "raw": data,
+            }
+        except (json.JSONDecodeError, TypeError):
+            pass
+    if _missing("whois"):
+        error = "missing: curl" if not have_curl else "missing: whois"
+        return {"ip": ip, "asn": "", "error": error}
     # Fallback: whois radb
     result2 = await bash(f"whois -h whois.radb.net {shlex.quote(str(ip or ''))} 2>/dev/null | grep -i origin")
     asn = ""

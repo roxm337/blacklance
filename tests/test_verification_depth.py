@@ -823,6 +823,7 @@ def test_port_scan_promotes_live_origin_port_to_url_target(monkeypatch):
 
     monkeypatch.setattr(port_module, "naabu_scan", fake_naabu)
     monkeypatch.setattr(port_module, "run_command", fake_run_command)
+    monkeypatch.setattr(port_module, "tool_available", lambda name: True)
     monkeypatch.setattr("tools.wrappers.curl", fake_curl)
     state = _state()
     state.add_asset("ip", "ip:203.0.113.9", "203.0.113.9",
@@ -861,6 +862,7 @@ def test_port_scan_does_not_promote_non_origin_or_disabled_ports(monkeypatch):
 
     monkeypatch.setattr(port_module, "naabu_scan", fake_naabu)
     monkeypatch.setattr(port_module, "run_command", fake_run_command)
+    monkeypatch.setattr(port_module, "tool_available", lambda name: True)
     monkeypatch.setattr("tools.wrappers.curl", fake_curl)
 
     # A scanned address without origin proof is not the engagement target.
