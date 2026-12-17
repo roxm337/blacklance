@@ -1,11 +1,10 @@
 """Stage 2: Wayback Machine + URLScan — URL mining, JS extraction, parameter analysis."""
 
 import asyncio
-import re
 from urllib.parse import urlparse, parse_qs
 from core.noise_filters import is_vendor_js
 from modules.base import BaseModule
-from tools.wrappers import wayback_cdx, urlscan_search, curl_with_status, gau_urls
+from tools.wrappers import wayback_cdx, curl_with_status, gau_urls
 
 
 SENSITIVE_URL_PARAMS = {
@@ -325,6 +324,9 @@ class WaybackMachine(BaseModule):
         except Exception:
             profile = None
 
+        if len(urls) > limit:
+            self.log(f"  live-check capped at {limit} of {len(urls)} "
+                     "archived URL(s)")
         targets = []
         for original in urls[:limit]:
             try:

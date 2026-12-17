@@ -1,6 +1,5 @@
 """Stage 2: Subdomain Enumeration — passive + active with tool fallbacks."""
 
-import asyncio
 import ipaddress
 from modules.base import BaseModule
 from tools.wrappers import (
@@ -123,8 +122,9 @@ class SubdomainEnum(BaseModule):
                         sources=["dns-brute"],
                     )
                     self.state.add_edge(f"sub:{hostname}", f"ip:{ip}", "RESOLVES_TO")
-        except Exception:
-            # Fallback to parallel dig
+        except Exception as exc:
+            self.log(f"  dnsx resolve failed ({exc}); falling back to "
+                     "parallel dig")
             resolved_map = await dig_bulk(bf_candidates, concurrency=15)
             for hostname, answers in resolved_map.items():
                 for answer in answers:
@@ -147,7 +147,9 @@ class SubdomainEnum(BaseModule):
         resolved_all = {}
         try:
             resolved_all = await dnsx_resolve(all_subs)
-        except Exception:
+        except Exception as exc:
+            self.log(f"  dnsx resolve failed ({exc}); falling back to "
+                     "parallel dig")
             resolved_all = await dig_bulk(all_subs, concurrency=10)
 
         added = 0
@@ -217,7 +219,6 @@ class SubdomainEnum(BaseModule):
 
     async def _check_wildcard(self, wildcard_ips: set | None = None):
         """Detect wildcard DNS to avoid false positives."""
-        import uuid
         ips = set(wildcard_ips) if wildcard_ips is not None else await self._wildcard_ips()
         if not ips:
             return

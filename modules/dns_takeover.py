@@ -302,14 +302,16 @@ class DNSTakeover(BaseModule):
             # when unclaimed, so "no A records" gating misses them. HTTP
             # first, HTTPS fallback for TLS-only fingerprints.
             body = ""
+            fetch_failed = False
             try:
                 r = await curl_with_status(f"http://{host}", timeout=12)
                 body = r.get("body", "") or ""
                 if not body:
                     r = await curl_with_status(f"https://{host}", timeout=12)
                     body = r.get("body", "") or ""
-            except Exception:
-                pass
+            except Exception as exc:
+                fetch_failed = True
+                self.log(f"  {host}: fingerprint fetch failed ({exc})")
 
             risk = classify_takeover_risk(cname_answers, a_answers, body)
 
@@ -322,6 +324,7 @@ class DNSTakeover(BaseModule):
                     "cname": cname_answers,
                     "a": a_answers,
                     "body_preview": body[:500],
+                    "body_fetch_failed": fetch_failed,
                     "risk": risk,
                 },
             )

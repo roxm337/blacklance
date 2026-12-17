@@ -57,6 +57,13 @@ class CloudEnum(BaseModule):
             async with semaphore:
                 r = await curl(url, output="status", follow_redirects=False,
                                timeout=_BUCKET_TIMEOUT)
+                if r.get("status") == 429:
+                    # One bounded backoff for a throttled provider endpoint;
+                    # never hammer a 429 in a retry loop.
+                    await asyncio.sleep(1.0)
+                    r = await curl(url, output="status",
+                                   follow_redirects=False,
+                                   timeout=_BUCKET_TIMEOUT)
             status = r.get("status", 0)
             body = ""
             if status == 200:
@@ -331,6 +338,13 @@ class CloudEnum(BaseModule):
         from core.validators import is_public_target
         prefixes = self.config.get("wordlists", {}).get("bucket_prefixes", [""])
         suffixes = self.config.get("wordlists", {}).get("bucket_suffixes", [""])
+        cfg = self.config.get("modules", {}).get("cloud_enum", {})
+        if not isinstance(cfg, dict):
+            cfg = {}
+        try:
+            max_candidates = int(cfg.get("max_candidates", 2000) or 0)
+        except (TypeError, ValueError):
+            max_candidates = 2000
 
         candidates = set()
         # Domain permutations only make sense on the public internet:
@@ -345,17 +359,10 @@ class CloudEnum(BaseModule):
             base_names.append("-".join(domain_parts[:-1]))
             base_names.append(self.domain.replace(".", "-"))
             base_names = list(dict.fromkeys(b for b in base_names if b))
-            combos = len(prefixes) * len(suffixes)
-            if combos > 64:
-                self.log(f"  permutation cap: first 8x8 of "
-                         f"{len(prefixes)}x{len(suffixes)} "
-                         f"prefix/suffix combos per base — extend wordlists "
-                         f"or narrow the target for full coverage")
-
             for base in base_names:
                 candidates.add(base)
-                for prefix in prefixes[:8]:
-                    for suffix in suffixes[:8]:
+                for prefix in prefixes:
+                    for suffix in suffixes:
                         name = f"{prefix}{base}{suffix}".strip("-").strip(".")
                         if name:
                             candidates.add(name.lower())
@@ -365,7 +372,14 @@ class CloudEnum(BaseModule):
         # by the app outranks the thousandth domain permutation.
         candidates.update(self._candidates_from_assets())
 
-        return sorted(candidates)[:300]
+        ordered = sorted(candidates)
+        if max_candidates > 0 and len(ordered) > max_candidates:
+            omitted = len(ordered) - max_candidates
+            self.log(f"  candidate cap: first {max_candidates} of "
+                     f"{len(ordered)} bucket names ({omitted} omitted; raise "
+                     f"modules.cloud_enum.max_candidates for full coverage)")
+            ordered = ordered[:max_candidates]
+        return ordered
 
     def _candidates_from_assets(self) -> set:
         """Derive bucket names from storage URLs already in state."""

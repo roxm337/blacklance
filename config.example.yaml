@@ -782,6 +782,10 @@ modules:
     checkov_framework: ""
     checkov_timeout: 300
 
+  cloud_enum:
+    # Full prefix/suffix lists are retained up to this candidate cap; 0 = no cap.
+    max_candidates: 2000
+
   mobsf_audit:
     # Static APK/IPA analysis via MobSF's REST API (GPL-3.0, never linked).
     # Only runs when an APK/IPA artifact is supplied; always delete_scan +

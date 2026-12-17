@@ -615,6 +615,8 @@ KNOWN_KEYS: tuple[tuple[str, object, str], ...] = (
      "optional Checkov --framework filter"),
     ("modules.supplied_audit.checkov_timeout", 300,
      "Checkov timeout seconds"),
+    ("modules.cloud_enum.max_candidates", 2000,
+     "bucket-name candidate cap (0 = unlimited; full prefix/suffix lists)"),
     ("modules.mobsf_audit.enabled", True,
      "MobSF static APK/IPA analysis (REST-only, ephemeral container)"),
     ("modules.mobsf_audit.artifacts", [],
