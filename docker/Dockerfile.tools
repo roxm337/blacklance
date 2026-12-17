@@ -217,6 +217,25 @@ RUN git clone --depth 1 https://github.com/punk-security/dnsReaper /opt/dnsreape
  && chmod +x /usr/local/bin/dnsreaper \
  && dnsreaper --help >/dev/null 2>&1
 
+# trivy (aquasecurity, Apache-2.0) — supplied repo/image/lockfile/SBOM
+# vulnerability scanning; release binary per arch.
+RUN TR=$(curl -s https://api.github.com/repos/aquasecurity/trivy/releases/latest | jq -r .tag_name) \
+ && case "$TARGETARCH" in arm64) TRARCH="ARM64" ;; *) TRARCH="64bit" ;; esac \
+ && wget -q -O /tmp/trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/${TR}/trivy_${TR#v}_Linux-${TRARCH}.tar.gz" \
+ && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy && rm /tmp/trivy.tar.gz \
+ && trivy --version 2>&1 | head -n 1
+
+# prowler + checkov — supplied cloud-credential posture and IaC scanning.
+# Separate venvs so their cloud SDK dependency trees do not collide.
+RUN python3 -m venv /opt/venv-prowler \
+ && /opt/venv-prowler/bin/pip install --no-cache-dir prowler \
+ && ln -s /opt/venv-prowler/bin/prowler /usr/local/bin/prowler \
+ && test -x /usr/local/bin/prowler \
+ && python3 -m venv /opt/venv-checkov \
+ && /opt/venv-checkov/bin/pip install --no-cache-dir checkov \
+ && ln -s /opt/venv-checkov/bin/checkov /usr/local/bin/checkov \
+ && test -x /usr/local/bin/checkov
+
 # phpggc (ambionics, Apache-2.0) — OFFLINE PHP gadget-chain payload
 # generation only; never fired anywhere by the framework itself.
 RUN git clone --depth 1 https://github.com/ambionics/phpggc /opt/phpggc \
@@ -327,8 +346,11 @@ RUN rm -rf /opt/*/.git \
  && rm -rf /opt/venv-harvester/lib/python3*/site-packages/pip* \
             /opt/venv-semgrep/lib/python3*/site-packages/pip* \
             /opt/venv-dnsreaper/lib/python3*/site-packages/pip* \
+            /opt/venv-prowler/lib/python3*/site-packages/pip* \
+            /opt/venv-checkov/lib/python3*/site-packages/pip* \
  && find /usr/local/lib /opt/venv-harvester /opt/venv-semgrep \
-    /opt/venv-dnsreaper -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null; true
+    /opt/venv-dnsreaper /opt/venv-prowler /opt/venv-checkov \
+    -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null; true
 
 # Sanity: every binary the framework gates on must resolve here, and
 # httpx must answer as the Go scanner (exit 0 on -version), not the
@@ -341,6 +363,7 @@ RUN for bin in nmap naabu nuclei ffuf httpx subfinder amass dnsx gau katana \
     subzy assetfinder waybackurls anew qsreplace gf chromium \
     jsluice Gxss uro gitleaks graphql-cop interactsh-client \
     kr semgrep wcvs clairvoyance grpcurl dnsreaper phpggc ysoserial \
+    prowler trivy checkov \
     dig whois curl openssl; do \
     command -v "$bin" >/dev/null || echo "WARN: $bin not on PATH"; done; true
 

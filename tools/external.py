@@ -43,6 +43,7 @@ DOCKER_TOOLS = frozenset({
     "jsluice", "gxss", "uro", "gitleaks", "graphql-cop",
     "interactsh-client", "kr", "semgrep", "schemathesis", "wcvs",
     "smugglex", "clairvoyance", "grpcurl", "dnsreaper", "phpggc", "ysoserial",
+    "prowler", "trivy", "checkov",
 })
 
 _BACKEND = {
@@ -337,6 +338,7 @@ def tools_available() -> dict:
         "dalfox", "sqlmap", "corsy", "smuggler", "openredirex",
         "kr", "semgrep", "schemathesis", "wcvs", "smugglex", "clairvoyance",
         "grpcurl", "dnsreaper", "phpggc", "ysoserial",
+        "prowler", "trivy", "checkov",
     ]
     return {t: tool_available(t) for t in tools}
 
@@ -1937,6 +1939,262 @@ async def ysoserial_generate(gadget: str, formatter: str = "BinaryFormatter",
         "payload_bytes": nbytes, "sha256": digest,
         "exit_code": result.get("exit_code"),
         "stderr": str(result.get("stderr", "") or "")[:2000],
+        "error": result.get("error"),
+    }
+
+
+def _extract_json(text):
+    """Parse JSON from stdout even with tool preamble/noise around it."""
+    value = str(text or "").strip()
+    if not value:
+        return None
+    try:
+        return json.loads(value)
+    except ValueError:
+        pass
+    for opener, closer in (("[", "]"), ("{", "}")):
+        start = value.find(opener)
+        end = value.rfind(closer)
+        if start >= 0 and end > start:
+            try:
+                return json.loads(value[start:end + 1])
+            except ValueError:
+                continue
+    return None
+
+
+def parse_prowler_report(data) -> list:
+    """Flatten Prowler JSON-OCSF detections (FAIL rows only)."""
+    if isinstance(data, dict):
+        for key in ("findings", "results", "detections"):
+            if isinstance(data.get(key), list):
+                data = data[key]
+                break
+    if not isinstance(data, list):
+        return []
+    sev_map = {"critical": "CRITICAL", "high": "HIGH", "medium": "MEDIUM",
+               "low": "LOW", "informational": "INFO", "info": "INFO"}
+    out = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status_code") or item.get("Status") or "").upper()
+        if status and status != "FAIL":
+            continue
+        meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        info = item.get("finding_info") if isinstance(item.get("finding_info"), dict) else {}
+        resources = item.get("resources") if isinstance(item.get("resources"), list) else []
+        resource = resources[0] if resources and isinstance(resources[0], dict) else {}
+        cloud = item.get("cloud") if isinstance(item.get("cloud"), dict) else {}
+        account = cloud.get("account") if isinstance(cloud.get("account"), dict) else {}
+        sev = str(item.get("severity") or item.get("Severity") or "info").lower()
+        out.append({
+            "check_id": str(meta.get("event_code") or item.get("CheckID") or ""),
+            "title": str(info.get("title") or item.get("CheckTitle")
+                         or meta.get("event_code") or ""),
+            "severity": sev_map.get(sev, "INFO"),
+            "description": str(item.get("status_detail") or item.get("message")
+                               or info.get("desc") or ""),
+            "resource": str(resource.get("uid") or resource.get("name")
+                            or item.get("ResourceId") or ""),
+            "region": str(resource.get("region") or item.get("Region") or ""),
+            "account": str(account.get("uid") or ""),
+        })
+    return out
+
+
+def parse_trivy_report(data) -> list:
+    """Flatten Trivy vulnerabilities + misconfigurations."""
+    if not isinstance(data, dict):
+        return []
+    results = data.get("Results")
+    if not isinstance(results, list):
+        return []
+    sev_map = {"CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM",
+               "LOW": "LOW", "UNKNOWN": "INFO"}
+    out = []
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        target = str(result.get("Target") or "")
+        for vuln in result.get("Vulnerabilities") or []:
+            if not isinstance(vuln, dict):
+                continue
+            sev = sev_map.get(str(vuln.get("Severity") or "UNKNOWN").upper(),
+                              "INFO")
+            out.append({
+                "kind": "vulnerability",
+                "id": str(vuln.get("VulnerabilityID") or ""),
+                "title": str(vuln.get("Title") or vuln.get("VulnerabilityID") or ""),
+                "severity": sev, "target": target,
+                "package": str(vuln.get("PkgName") or ""),
+                "installed": str(vuln.get("InstalledVersion") or ""),
+                "fixed": str(vuln.get("FixedVersion") or ""),
+                "description": str(vuln.get("Description") or ""),
+            })
+        for misconfig in result.get("Misconfigurations") or []:
+            if not isinstance(misconfig, dict):
+                continue
+            sev = sev_map.get(str(misconfig.get("Severity") or "UNKNOWN").upper(),
+                              "INFO")
+            out.append({
+                "kind": "misconfiguration",
+                "id": str(misconfig.get("ID") or misconfig.get("AVDID") or ""),
+                "title": str(misconfig.get("Title") or misconfig.get("ID") or ""),
+                "severity": sev, "target": target, "package": "",
+                "installed": "", "fixed": "",
+                "description": str(misconfig.get("Message")
+                                   or misconfig.get("Description") or ""),
+            })
+    return out
+
+
+def parse_checkov_report(data) -> list:
+    """Flatten Checkov failed checks."""
+    reports = data if isinstance(data, list) else [data]
+    sev_map = {"CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM",
+               "LOW": "LOW", "INFO": "INFO"}
+    out = []
+    for report in reports:
+        if not isinstance(report, dict):
+            continue
+        check_type = str(report.get("check_type") or "")
+        results = report.get("results") if isinstance(report.get("results"), dict) else {}
+        for item in results.get("failed_checks") or []:
+            if not isinstance(item, dict):
+                continue
+            sev = sev_map.get(str(item.get("severity") or "MEDIUM").upper(),
+                              "MEDIUM")
+            out.append({
+                "id": str(item.get("check_id") or ""),
+                "title": str(item.get("check_name") or item.get("check_id") or ""),
+                "severity": sev,
+                "file": str(item.get("file_path") or ""),
+                "resource": str(item.get("resource") or ""),
+                "check_type": check_type,
+                "guideline": str(item.get("guideline") or ""),
+            })
+    return out
+
+
+async def prowler_scan(provider: str = "aws", profile: str = "",
+                       output_dir: str = "reports", timeout: int = 600,
+                       extra_args: Optional[List[str]] = None) -> dict:
+    """Run Prowler against supplied cloud credentials (json-ocsf output)."""
+    if not tool_available("prowler"):
+        return {"available": False, "results": [], "error": "missing"}
+    provider = str(provider or "aws").strip().lower()
+    if not re.match(r"^[a-z0-9_-]+$", provider):
+        return {"available": False, "results": [], "error": "invalid provider"}
+    out = Path(output_dir)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "results": [],
+                "error": f"output dir: {exc}"}
+    before = {p.name for p in out.iterdir()} if out.exists() else set()
+    stem = f"osint_{secrets.token_hex(4)}"
+    args = ["prowler", provider, "-M", "json-ocsf", "-o", out.as_posix(),
+            "-F", stem, "-b", "-z"]
+    if profile:
+        args += ["-p", str(profile)]
+    for extra in (extra_args or []):
+        args.append(str(extra))
+    result = await run_command(args, timeout=timeout)
+    new_files = []
+    try:
+        for path in out.iterdir():
+            if (path.is_file() and path.name not in before
+                    and (".json" in path.name or "json-ocsf" in path.name)):
+                new_files.append(path)
+    except OSError:
+        pass
+    new_files.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0,
+                   reverse=True)
+    data = None
+    report_file = ""
+    if new_files:
+        report_file = str(new_files[0])
+        try:
+            data = json.loads(new_files[0].read_text(
+                encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            data = None
+    results = parse_prowler_report(data) if data is not None else []
+    return {
+        "available": True,
+        "results": results,
+        "report_file": report_file,
+        "exit_code": result.get("exit_code"),
+        "stdout": str(result.get("stdout", "") or "")[:5000],
+        "stderr": str(result.get("stderr", "") or "")[:5000],
+        "error": result.get("error"),
+    }
+
+
+async def trivy_scan(target: str, scan_type: str = "fs",
+                     output_dir: str = "reports",
+                     timeout: int = 300) -> dict:
+    """Run Trivy (fs/image/repo/config/sbom) with JSON output to a file."""
+    if not tool_available("trivy"):
+        return {"available": False, "results": [], "error": "missing"}
+    scan_type = str(scan_type or "fs").strip().lower()
+    if scan_type not in ("fs", "image", "repo", "config", "sbom"):
+        return {"available": False, "results": [],
+                "error": "unsupported scan type"}
+    target = str(target or "").strip()
+    if not target:
+        return {"available": False, "results": [], "error": "target is required"}
+    out = Path(output_dir)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "results": [],
+                "error": f"output dir: {exc}"}
+    path = out / f"trivy_{secrets.token_hex(6)}.json"
+    args = ["trivy", scan_type, "--format", "json", "--output",
+            path.as_posix(), "--no-progress", target]
+    result = await run_command(args, timeout=timeout)
+    data = None
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8",
+                                             errors="replace"))
+        except (OSError, ValueError):
+            data = None
+    results = parse_trivy_report(data) if data is not None else []
+    return {
+        "available": True,
+        "results": results,
+        "report_file": str(path) if path.exists() else "",
+        "exit_code": result.get("exit_code"),
+        "stderr": str(result.get("stderr", "") or "")[:5000],
+        "error": result.get("error"),
+    }
+
+
+async def checkov_scan(path: str, framework: str = "",
+                       timeout: int = 300) -> dict:
+    """Run Checkov against a supplied IaC path (directory or file)."""
+    if not tool_available("checkov"):
+        return {"available": False, "results": [], "error": "missing"}
+    path_obj = Path(str(path or ""))
+    if not str(path or "").strip() or not path_obj.exists():
+        return {"available": False, "results": [], "error": "path not found"}
+    flag = "-d" if path_obj.is_dir() else "-f"
+    args = ["checkov", flag, str(path_obj), "-o", "json", "--quiet",
+            "--compact"]
+    if framework:
+        args += ["--framework", str(framework)]
+    result = await run_command(args, timeout=timeout)
+    data = _extract_json(result.get("stdout", ""))
+    results = parse_checkov_report(data) if data is not None else []
+    return {
+        "available": True,
+        "results": results,
+        "stdout": str(result.get("stdout", "") or "")[:5000],
+        "stderr": str(result.get("stderr", "") or "")[:5000],
+        "exit_code": result.get("exit_code"),
         "error": result.get("error"),
     }
 

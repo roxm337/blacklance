@@ -366,7 +366,7 @@ def test_docker_routed_tools_cover_gated_binaries():
     for name in ("theHarvester", "maigret", "corsy", "cmseek", "joomscan",
                  "paramspider", "openredirex", "kr", "smuggler", "wcvs",
                  "smugglex", "clairvoyance", "grpcurl", "dnsreaper",
-                 "phpggc", "ysoserial"):
+                 "phpggc", "ysoserial", "prowler", "trivy", "checkov"):
         assert name in DOCKER_TOOLS, name
 
 

@@ -766,6 +766,22 @@ modules:
     # shapes, so this is the real bound on request volume.
     max_targets: 0
 
+  supplied_audit:
+    # Prowler / Trivy / Checkov — only run when the operator supplies cloud
+    # credentials or IaC/artifact targets. Out of scope for a pure domain
+    # bug bounty (the module skips cleanly).
+    enabled: true
+    prowler_provider: ""          # aws|azure|gcp; empty skips Prowler
+    prowler_profile: ""
+    prowler_extra_args: []
+    prowler_timeout: 600
+    trivy_targets: []             # paths or image names
+    trivy_scan_type: fs           # fs|image|repo|config|sbom
+    trivy_timeout: 300
+    checkov_paths: []             # IaC directories/files
+    checkov_framework: ""
+    checkov_timeout: 300
+
   mobsf_audit:
     # Static APK/IPA analysis via MobSF's REST API (GPL-3.0, never linked).
     # Only runs when an APK/IPA artifact is supplied; always delete_scan +

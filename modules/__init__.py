@@ -45,6 +45,7 @@ from .parameter_discovery import ParameterDiscovery
 from .visual_recon import VisualRecon
 from .mobile_assets import MobileAssets
 from .mobsf_audit import MobSFMobileAudit
+from .supplied_audit import SuppliedAudit
 from .social_osint import SocialOSINT
 from .git_exposure import GitExposure
 from .secret_validation import SecretValidation
@@ -473,6 +474,13 @@ MODULE_REGISTRY = {
     },
     "mobsf_audit": {
         "class": MobSFMobileAudit,
+        "stage": 5,
+        "detectability": "low",
+        "depends_on": [],
+        "active": True,
+    },
+    "supplied_audit": {
+        "class": SuppliedAudit,
         "stage": 5,
         "detectability": "low",
         "depends_on": [],
