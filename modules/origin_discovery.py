@@ -339,7 +339,7 @@ class OriginDiscovery(BaseModule):
                 timeout=20,
                 stdin_data=request,
             )
-        except Exception as exc:
+        except Exception:
             return 0, "", []
         stdout = result.get("stdout", "") or ""
         sans = re.findall(r"DNS:([^\s,]+)", stdout)

@@ -227,7 +227,8 @@ async def detect_sqli(ctx: ActionContext) -> ActionResult:
 
         if verdict.confidence.value in ("FIRM", "CONFIRMED"):
             repro = await oracle.reproducibility.check(
-                lambda: oracle.differential.test(test_url, method=method)
+                lambda u=test_url, m=method:
+                oracle.differential.test(u, method=m)
             )
             confidence = "CONFIRMED" if repro.confidence.value == "CONFIRMED" else "FIRM"
             union_proof = await _union_confirm(
@@ -303,7 +304,8 @@ async def detect_blind_sqli(ctx: ActionContext) -> ActionResult:
     true_payload = "' OR SLEEP(3)--"
     false_payload = "' AND SLEEP(0)--"
 
-    verdict = await oracle.verify_blind_sqli(url, param, true_payload, false_payload)
+    verdict = await oracle.verify_blind_sqli(
+        url, param, true_payload, false_payload, method=method)
 
     if verdict.confidence.value in ("FIRM", "CONFIRMED"):
         return ActionResult(

@@ -6,7 +6,6 @@ import json
 from urllib.parse import parse_qsl, urlparse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 from state.manager import StateManager
 
@@ -457,7 +456,6 @@ class AttackGraph:
         new_edges: list[AttackEdge] = []
 
         for nid, node in list(self.nodes.items()):
-            attrs = node.attrs
             node_type = node.node_type
 
             # Webapp -> API endpoints

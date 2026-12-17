@@ -67,7 +67,7 @@ _NON_ID_PARAMS = frozenset({
     "query", "search", "term", "filter", "filters", "where", "sort_by",
     "group_by", "lang", "locale", "callback", "jsonp", "_", "t", "v", "r",
     "nocache", "cachebuster", "utm_source", "utm_medium", "utm_campaign",
-    "utm_term", "utm_content", "ref_", "source", "version", "v", "debug",
+    "utm_term", "utm_content", "ref_", "source", "version", "debug",
     "verbose", "pretty", "callback_url", "redirect", "next", "return",
 })
 

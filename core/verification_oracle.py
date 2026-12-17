@@ -20,9 +20,7 @@ import statistics
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
 from typing import Callable, Optional
-from urllib.parse import urlparse
 
 from tools.wrappers import curl
 from core.validators import inject_param as _inject_param
@@ -478,12 +476,15 @@ class VerificationOracle:
         return verdict
 
     async def verify_blind_sqli(self, url: str, param: str,
-                                true_payload: str, false_payload: str) -> Verdict:
+                                true_payload: str, false_payload: str,
+                                method: str = "GET") -> Verdict:
         true_url = _inject_param(url, param, true_payload)
         false_url = _inject_param(url, param, false_payload)
 
-        true_time = await self.timing.measure(true_url)
-        false_time = await self.timing.measure(false_url)
+        # Honour the caller's method. Testing a POST/PUT parameter with GET is
+        # how a blind oracle reports a clean surface it never reached.
+        true_time = await self.timing.measure(true_url, method=method)
+        false_time = await self.timing.measure(false_url, method=method)
 
         return self.timing.compare(false_time, true_time)
 

@@ -3,10 +3,7 @@
 import re
 import time
 from modules.base import BaseModule
-from tools.external import naabu_scan, tool_available
-from tools.external import run_command
-from tools.wrappers import curl
-from tools.external import run_command
+from tools.external import naabu_scan, run_command
 from tools.wrappers import curl
 
 

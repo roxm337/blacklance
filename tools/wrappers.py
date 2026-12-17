@@ -1295,7 +1295,6 @@ async def wayback_cdx(domain: str, limit: int = 5000,
 
 async def ssl_scan(host: str, port: int = 443) -> dict:
     """TLS configuration check using openssl and testssl.sh if available."""
-    import shutil
     cert = await cert_info(host, port)
     protocols = await tls_protocols(host, port)
 
@@ -1330,7 +1329,6 @@ async def check_host(host: str, port: int = 443) -> dict:
 
 async def httpx_probe(targets: list, timeout: int = 10) -> list:
     """Probe targets with httpx for HTTP service fingerprinting."""
-    import shutil
     if not _tool_available("httpx"):
         return []
     # Quote the whole block as one shell word: newlines survive inside
@@ -1354,7 +1352,6 @@ async def httpx_probe(targets: list, timeout: int = 10) -> list:
 
 async def gau_urls(domain: str, timeout: int = 60) -> list:
     """Get All URLs via gau (GetAllUrls) — scrapes Wayback, OTX, CommonCrawl."""
-    import shutil
     if not _tool_available("gau"):
         return []
     result = await bash(
@@ -1366,7 +1363,6 @@ async def gau_urls(domain: str, timeout: int = 60) -> list:
 
 async def subfinder_scan(domain: str, timeout: int = 60) -> list:
     """Run subfinder passive subdomain enumeration."""
-    import shutil
     if not _tool_available("subfinder"):
         return []
     result = await bash(
@@ -1379,7 +1375,6 @@ async def subfinder_scan(domain: str, timeout: int = 60) -> list:
 
 async def amass_passive(domain: str, timeout: int = 120) -> list:
     """Run amass passive subdomain enumeration."""
-    import shutil
     if not _tool_available("amass"):
         return []
     result = await bash(
@@ -1392,7 +1387,6 @@ async def amass_passive(domain: str, timeout: int = 120) -> list:
 
 async def dnsx_resolve(hostnames: list, timeout: int = 60) -> dict:
     """Bulk DNS resolution via dnsx — faster than dig for large lists."""
-    import shutil
     if not _tool_available("dnsx"):
         return {}
     input_str = "\n".join(str(h) for h in hostnames)
@@ -1417,7 +1411,6 @@ async def dnsx_resolve(hostnames: list, timeout: int = 60) -> dict:
 
 async def trufflehog_scan(target: str, timeout: int = 120) -> list:
     """Run trufflehog for secret scanning against a URL or filesystem path."""
-    import shutil
     if not _tool_available("trufflehog"):
         return []
     quoted = shlex.quote(str(target or ""))

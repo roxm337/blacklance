@@ -3,7 +3,7 @@
 import re
 from modules.base import BaseModule
 from tools.external import semgrep_scan, tool_available
-from tools.wrappers import curl_with_status, bash
+from tools.wrappers import curl_with_status
 from core.noise_filters import is_vendor_js
 from core.response_fingerprint import establish_baseline, fingerprint
 from core.surface import script_urls_from_html
@@ -601,7 +601,6 @@ class JSAnalysis(BaseModule):
             if not sources:
                 continue
             has_content = bool(document.get("sourcesContent"))
-            source_maps_found = True
             self.state.add_finding(
                 title=f"JavaScript Source Map Exposed: {map_url}",
                 severity="MEDIUM" if has_content else "LOW",
@@ -881,6 +880,7 @@ class JSAnalysis(BaseModule):
                 "total_js_urls": len(target_js),
                 "skipped_catch_all": skipped_catch_all,
                 "secrets_found": len(unique_secrets),
+                "public_identifiers_found": len(public_hits),
                 "endpoints_found": len(unique_endpoints),
                 "source_maps_found": len(source_maps),
                 "dom_sinks_found": len(unique_dom_sinks),
@@ -893,6 +893,7 @@ class JSAnalysis(BaseModule):
         self.state.complete_module(self.id)
         self.log(
             f"JS analysis: {analyzed} files | {len(unique_secrets)} secrets | "
+            f"{len(public_hits)} public identifiers | "
             f"{len(unique_endpoints)} endpoints | {len(source_maps)} source maps | "
             f"{len(unique_dom_sinks)} DOM sinks"
         )

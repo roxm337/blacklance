@@ -112,7 +112,7 @@ class SitemapExploit(BaseModule):
                             f"enumerable via Yoast portfolio sitemap. Public "
                             f"content — useful for targeting, not a vulnerability.",
                 evidence=[f"Clients: {sorted(client_names)[:30]}",
-                          f"Source: portfolio_page-sitemap.xml"],
+                          "Source: portfolio_page-sitemap.xml"],
                 remediation="No action required; use for engagement scoping.",
             )
 
@@ -153,19 +153,23 @@ class SitemapExploit(BaseModule):
         semaphore = asyncio.Semaphore(6)
 
         async def check(url: str):
-            try:
-                path = urlparse(url).path or "/"
-                if urlparse(url).query:
-                    path += "?" + urlparse(url).query
-            except Exception:
-                return None
-            status, body, _ = await fetch(path)
-            if status != 200 or not body:
-                return None
-            if profile is not None and profile.baseline.catch_all(
-                    make_fingerprint(status, body)):
-                return None
-            return url
+            # The gather below starts every coroutine at once; without this
+            # acquire the semaphore above bounds nothing and a large sitemap
+            # hits the target with all of its paths in one burst.
+            async with semaphore:
+                try:
+                    path = urlparse(url).path or "/"
+                    if urlparse(url).query:
+                        path += "?" + urlparse(url).query
+                except Exception:
+                    return None
+                status, body, _ = await fetch(path)
+                if status != 200 or not body:
+                    return None
+                if profile is not None and profile.baseline.catch_all(
+                        make_fingerprint(status, body)):
+                    return None
+                return url
 
         probed = await asyncio.gather(
             *(check(url) for url in urls), return_exceptions=True)

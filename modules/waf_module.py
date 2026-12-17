@@ -141,8 +141,6 @@ class WAFMapping(BaseModule):
 
         # Phase 3: Detect WAF vendor
         self.log("Phase 3: WAF vendor identification...")
-        vendor_headers = ["x-ws-origin", "x-sucuri-id", "cf-ray",
-                          "x-powered-by", "server"]
         for path in ["/", "/wp-login.php"]:
             result = await curl(f"{base_url}{path}", output="headers")
             headers_text = result.get("body", "").lower()

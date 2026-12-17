@@ -26,10 +26,7 @@ async def reflected_xss(ctx: ActionContext) -> ActionResult:
         return result.get("body", "") or ""
 
     payload, test_url, verdict = await probe_reflected_xss(
-        url, param,
-        [lambda marker: payload_template(marker)
-         for payload_template in _payload_templates()],
-        fetch,
+        url, param, _payload_ladder(), fetch,
     )
 
     if verdict.confidence.value == "FIRM":
@@ -48,6 +45,20 @@ async def reflected_xss(ctx: ActionContext) -> ActionResult:
 
     return ActionResult(False, error="no reflected XSS detected",
                         confidence="TENTATIVE")
+
+
+def _payload_ladder() -> list:
+    """One callable per payload template, each bound to its own template.
+
+    A bare list comprehension (`lambda m: t(m) for t in templates`) closes over
+    the loop variable, so every callable would invoke the LAST template and
+    three of the four payload shapes would never be sent. Binding `make` as a
+    default argument captures the template at definition time.
+    """
+    return [
+        (lambda marker, make=make: make(marker))
+        for make in _payload_templates()
+    ]
 
 
 def _payload_templates() -> list:

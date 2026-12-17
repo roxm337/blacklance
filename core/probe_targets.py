@@ -133,7 +133,7 @@ def in_scope_url(url: str, base_url: str, domain: str,
         # `localhost:` and `host:abc` parse a hostname but cannot be dialled.
         if parsed.netloc.endswith(":"):
             return False
-        parsed.port  # raises ValueError for a non-numeric port
+        _ = parsed.port  # raises ValueError for a non-numeric port
     except ValueError:
         return False
     host = str(parsed.hostname).strip().lower().rstrip(".")
@@ -193,6 +193,13 @@ def iter_probe_points(state, base_url: str, domain: str,
         if "{id}" in url or "{Id}" in url:
             for method in methods or ["GET"]:
                 emit(url, "id", method, "swagger_template", body_params)
+        # Named path placeholders (`{userId}`) are probe points too. Only the
+        # literal `{id}` shape used to be emitted, so OpenAPI paths with a
+        # declared path parameter were silently never tested.
+        for param in path_params:
+            if f"{{{param}}}" in url:
+                for method in methods or ["GET"]:
+                    emit(url, param, method, "swagger_path", body_params)
         for param in query_params:
             for method in methods or ["GET"]:
                 emit(url, param, method, "swagger_param", body_params)

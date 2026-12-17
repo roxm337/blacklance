@@ -214,7 +214,7 @@ class OperationsLedger:
               target: str = "") -> Operation:
         op_id = f"OP-{self._seq + 1:05d}-{uuid.uuid4().hex[:8]}"
         started_at = _now()
-        row = self._append({
+        self._append({
             "op_id": op_id,
             "phase": "started",
             "caller": caller,
