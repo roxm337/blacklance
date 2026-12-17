@@ -112,7 +112,7 @@ RUN nuclei -update-templates -silent 2>/dev/null; true
 # stub. uro dedups/filters URL lists for the recon pipeline).
 RUN pip install --no-cache-dir --break-system-packages \
     --ignore-installed blinker \
-    sqlmap arjun maigret holehe droopescan uro \
+    sqlmap arjun maigret holehe droopescan uro clairvoyance \
  && git clone --depth 1 https://github.com/laramies/theHarvester /opt/theharvester \
  && python3.14 -m venv /opt/venv-harvester \
  && /opt/venv-harvester/bin/pip install --no-cache-dir /opt/theharvester \
@@ -280,7 +280,7 @@ RUN DEST=$(python3 -c "import sysconfig; print(sysconfig.get_path('purelib'))") 
 # rapidfuzz+regex (tiny, defensively imported), pillow/reportlab (maigret).
 RUN pip uninstall -y --break-system-packages \
     GraphQLer litellm boto3 botocore s3transfer jmespath openai tiktoken \
-    jiter tokenizers hf-xet huggingface-hub fsspec filelock clairvoyance \
+    jiter tokenizers hf-xet huggingface-hub fsspec filelock \
     cloudpickle levenshtein matplotlib contourpy cycler fonttools kiwisolver \
     numpy
 
@@ -309,7 +309,7 @@ RUN for bin in nmap naabu nuclei ffuf httpx subfinder amass dnsx gau katana \
     feroxbuster droopescan cmseek maigret holehe theHarvester \
     subzy assetfinder waybackurls anew qsreplace gf chromium \
     jsluice Gxss uro gitleaks graphql-cop interactsh-client \
-    kr semgrep wcvs \
+    kr semgrep wcvs clairvoyance \
     dig whois curl openssl; do \
     command -v "$bin" >/dev/null || echo "WARN: $bin not on PATH"; done; true
 

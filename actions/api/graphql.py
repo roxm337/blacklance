@@ -14,6 +14,7 @@ list — twice.
 """
 
 import json
+import re
 
 from actions.registry import action, ActionContext, ActionResult
 from tools.wrappers import curl
@@ -127,4 +128,81 @@ async def graphql_introspect(ctx: ActionContext) -> ActionResult:
         evidence={"introspection": True, "endpoint": url,
                   "type_count": len(again_types),
                   "types": user_types[:20]},
+    )
+
+
+_FIELD_NAME_RE = re.compile(r"[_A-Za-z][_0-9A-Za-z]{0,127}")
+
+
+def extract_suggestions(parsed, raw_body: str = "") -> list:
+    """Pull 'Did you mean ...' names out of a GraphQL error response.
+
+    Only names quoted after the suggestion phrase count; an error that merely
+    echoes the invalid field name is not a suggestion.
+    """
+    messages = []
+    if isinstance(parsed, dict):
+        for err in parsed.get("errors") or []:
+            if isinstance(err, dict):
+                msg = str(err.get("message") or "")
+                if msg:
+                    messages.append(msg)
+    text = "\n".join(messages) or str(raw_body or "")
+    lowered = text.lower()
+    if "did you mean" not in lowered:
+        return []
+    tail = text[lowered.index("did you mean"):]
+    names = re.findall(r"['\"]([_A-Za-z][_0-9A-Za-z]*)['\"]", tail)
+    return list(dict.fromkeys(names))
+
+
+@action(
+    id="api.graphql.field_suggest",
+    risk="SAFE",
+    detectability="low",
+    requires=["url"],
+    produces="VulnCandidate",
+    idempotent=True,
+    timeout=30,
+    description=(
+        "Probe a GraphQL field name for field-suggestion leakage: send a "
+        "malformed field selection and extract the 'Did you mean ...' names. "
+        "Observation only — proves suggestions are enabled and names candidate "
+        "schema fields; no mutation is sent."
+    ),
+    category="api",
+)
+async def graphql_field_suggest(ctx: ActionContext) -> ActionResult:
+    url = str(ctx.params.get("url") or ctx.target or "").strip()
+    if not url:
+        return ActionResult(False, error="url is required")
+    field = str(ctx.params.get("field") or "invalidFieldNameXYZ").strip()
+    if not _FIELD_NAME_RE.fullmatch(field):
+        return ActionResult(False, error="field must be a GraphQL name")
+    headers = {"Content-Type": "application/json",
+               "User-Agent": "Mozilla/5.0 (compatible; bhs-probe)"}
+    if isinstance(ctx.params.get("headers"), dict):
+        headers.update(ctx.params["headers"])
+    raw = await curl(
+        url, method="POST", headers=headers,
+        data=json.dumps({"query": "{ __typename %s }" % field}),
+        output="full")
+    status = _status(raw)
+    parsed = _json(raw)
+    if not (200 <= status < 300 and _is_graphql_envelope(parsed)):
+        return ActionResult(
+            False, confidence="TENTATIVE",
+            error=f"not a GraphQL endpoint (HTTP {status})")
+    suggestions = extract_suggestions(parsed, str(raw.get("body") or ""))
+    if not suggestions:
+        return ActionResult(False, confidence="TENTATIVE",
+                            error="no field suggestions returned")
+    return ActionResult(
+        True, confidence="FIRM",
+        data={"endpoint": url, "probed_field": field,
+              "suggestions": suggestions[:50],
+              "suggestion_count": len(suggestions)},
+        evidence={"field_suggestion": True, "endpoint": url,
+                  "probed_field": field,
+                  "suggestions": suggestions[:20]},
     )

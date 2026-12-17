@@ -87,6 +87,9 @@ TOOL_DEFINITIONS: list[ToolInfo] = [
     ToolInfo("wcvs", "Web cache poisoning and deception scanner (candidate generator)",
              categories=["web", "cache"],
              install_cmd="download the wcvs release from https://github.com/Hackmanit/Web-Cache-Vulnerability-Scanner/releases"),
+    ToolInfo("clairvoyance", "GraphQL schema enumeration with introspection disabled",
+             categories=["web", "api", "graphql"],
+             install_cmd="pipx install clairvoyance"),
     # SQL / Injection
     ToolInfo("sqlmap", "Automatic SQL injection and database takeover tool",
              categories=["web", "sqli", "database"],

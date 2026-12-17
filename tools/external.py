@@ -41,7 +41,7 @@ DOCKER_TOOLS = frozenset({
     "subzy", "assetfinder", "waybackurls", "dig", "whois",
     "jsluice", "gxss", "uro", "gitleaks", "graphql-cop",
     "interactsh-client", "kr", "semgrep", "schemathesis", "wcvs",
-    "smugglex",
+    "smugglex", "clairvoyance",
 })
 
 _BACKEND = {
@@ -334,7 +334,7 @@ def tools_available() -> dict:
         "nikto", "whatweb", "gobuster", "feroxbuster",
         "hakrawler", "arjun", "paramspider", "gowitness",
         "dalfox", "sqlmap", "corsy", "smuggler", "openredirex",
-        "kr", "semgrep", "schemathesis", "wcvs", "smugglex",
+        "kr", "semgrep", "schemathesis", "wcvs", "smugglex", "clairvoyance",
     ]
     return {t: tool_available(t) for t in tools}
 
@@ -1098,14 +1098,16 @@ def _has_oast(text: str) -> bool:
 async def sqlmap_scan(url: str, timeout: int = 900,
                       interactsh_url: str = "",
                       risk: int = 1, level: int = 1,
-                      cookie: str = "", headers: str = "") -> dict:
+                      cookie: str = "", headers: str = "",
+                      data: str = "", method: str = "") -> dict:
     """Run sqlmap with caller-chosen risk/level and optional auth.
 
     `interactsh_url` turns on sqlmap's own out-of-band mode, which is the only
     way a blind injection gets proof: an in-band response looks identical
     whether or not the query executed. Left empty, nothing changes.
     `cookie`/`headers` carry an authorized session so authenticated
-    endpoints are tested as the user, not as anonymous.
+    endpoints are tested as the user, not as anonymous. `data`/`method` send
+    a POST/PUT JSON body (sqlmap's `*` marks the injection point).
     """
     if not tool_available("sqlmap"):
         return {"available": False, "results": [], "error": "missing"}
@@ -1133,6 +1135,10 @@ async def sqlmap_scan(url: str, timeout: int = 900,
         args += ["--cookie", cookie]
     if headers:
         args += ["--headers", headers]
+    if data:
+        args += ["--data", data]
+    if method:
+        args += ["--method", str(method).upper()]
     result = await run_command(args, timeout=timeout)
     oast = _has_oast(result["stdout"]) or _has_oast(result["stderr"])
     return {
@@ -1539,6 +1545,105 @@ async def smugglex_scan(target: str, output_dir: str = "reports",
         "exit_code": result.get("exit_code"),
         "stdout": result.get("stdout", "")[:20000],
         "stderr": result.get("stderr", "")[:5000],
+        "error": result.get("error"),
+    }
+
+
+def parse_clairvoyance_schema(report) -> dict:
+    """Summarise clairvoyance's GraphQL schema JSON.
+
+    Accepts the tool's `{"data": {"__schema": ...}}` output (or a bare
+    `{"__schema": ...}` object) and returns non-introspection type names plus
+    field/inputField counts. Candidate-only: callers decide what to file.
+    """
+    if isinstance(report, (str, bytes, bytearray)):
+        try:
+            report = json.loads(report)
+        except (ValueError, TypeError):
+            return {"types": [], "type_count": 0, "field_count": 0}
+    if not isinstance(report, dict):
+        return {"types": [], "type_count": 0, "field_count": 0}
+    data = report.get("data")
+    schema = data.get("__schema") if isinstance(data, dict) else None
+    if not isinstance(schema, dict):
+        schema = report.get("__schema") if isinstance(report.get("__schema"), dict) else {}
+    types = schema.get("types") if isinstance(schema, dict) else []
+    names = []
+    field_count = 0
+    if isinstance(types, list):
+        for item in types:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "")
+            if not name or name.startswith("__"):
+                continue
+            names.append(name)
+            fields = item.get("fields") or item.get("inputFields") or []
+            if isinstance(fields, list):
+                field_count += len(fields)
+    unique_names = sorted(set(names))
+    return {
+        "types": unique_names,
+        "type_count": len(unique_names),
+        "field_count": field_count,
+    }
+
+
+async def clairvoyance_scan(endpoint: str, output_dir: str = "reports",
+                            timeout: int = 300, wordlist: str = "",
+                            headers: Optional[dict] = None,
+                            concurrency: int = 2,
+                            profile: str = "slow") -> dict:
+    """Run clairvoyance against one GraphQL endpoint; return recovered schema.
+
+    Candidate-only: used when introspection is disabled and field suggestions
+    are observed, to enumerate schema the endpoint still leaks. The caller
+    keeps its own native oracle as the prover. Writes a JSON schema under
+    `output_dir`, disables TLS verification, and defaults to the slow profile
+    so wordlist probes do not arrive as a burst.
+    """
+    if not tool_available("clairvoyance"):
+        return {"available": False, "schema": {},
+                "types": [], "type_count": 0, "field_count": 0,
+                "error": "missing"}
+    out_dir = Path(output_dir)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "schema": {},
+                "types": [], "type_count": 0, "field_count": 0,
+                "error": f"output dir: {exc}"}
+    report_path = out_dir / f"clairvoyance_{secrets.token_hex(6)}.json"
+    args = [
+        "clairvoyance", endpoint,
+        "-o", report_path.as_posix(),
+        "-c", str(max(1, int(concurrency))),
+        "-p", str(profile if profile in ("slow", "fast") else "slow"),
+        "-k",
+    ]
+    if wordlist:
+        args += ["-w", str(wordlist)]
+    for key, value in (headers or {}).items():
+        args += ["-H", f"{key}: {value}"]
+    result = await run_command(args, timeout=timeout)
+    schema = {}
+    if report_path.exists():
+        try:
+            schema = json.loads(
+                report_path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            schema = {}
+    summary = parse_clairvoyance_schema(schema)
+    return {
+        "available": True,
+        "schema": schema,
+        "types": summary["types"],
+        "type_count": summary["type_count"],
+        "field_count": summary["field_count"],
+        "report_file": str(report_path) if report_path.exists() else "",
+        "stdout": result.get("stdout", "")[:10000],
+        "stderr": result.get("stderr", "")[:5000],
+        "exit_code": result.get("exit_code"),
         "error": result.get("error"),
     }
 

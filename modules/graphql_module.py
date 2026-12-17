@@ -3,6 +3,7 @@
 import json
 from core.auth_harness import AuthHarness
 from modules.base import BaseModule
+from tools.external import clairvoyance_scan, tool_available
 from tools.wrappers import curl_with_status, curl
 
 
@@ -196,6 +197,59 @@ class GraphQLAudit(BaseModule):
                         verification=row["verification"],
                     )
 
+    def _cfg(self) -> dict:
+        cfg = self.config.get("modules", {}).get(self.id, {})
+        return cfg if isinstance(cfg, dict) else {}
+
+    async def _clairvoyance_enumerate(self, endpoint: str) -> None:
+        """Candidate-only schema reconstruction when introspection is off.
+
+        Called only after our own field-suggestion probe saw a leak. The
+        recovered schema is evidence/asset, never a finding on its own — the
+        native probe remains the prover.
+        """
+        cfg = self._cfg()
+        if cfg.get("clairvoyance", True) is False:
+            return
+        if not tool_available("clairvoyance"):
+            self.log("  clairvoyance not installed — field-suggestion leak only")
+            return
+        try:
+            timeout = int(cfg.get("clairvoyance_timeout", 300) or 300)
+        except (TypeError, ValueError):
+            timeout = 300
+        wordlist = str(cfg.get("clairvoyance_wordlist") or "")
+        try:
+            result = await clairvoyance_scan(
+                endpoint, timeout=timeout, wordlist=wordlist)
+        except Exception as exc:  # a broken helper must not fail the module
+            self.log(f"  clairvoyance failed on {endpoint}: {exc}")
+            return
+        types = result.get("types") or []
+        schema = result.get("schema") or {}
+        self.state.add_evidence(
+            self.id, "clairvoyance", endpoint,
+            {"types": types,
+             "type_count": result.get("type_count", len(types)),
+             "field_count": result.get("field_count", 0),
+             "report_file": result.get("report_file", ""),
+             "exit_code": result.get("exit_code"),
+             "error": result.get("error"),
+             "schema_summary": str(schema)[:5000]},
+        )
+        if types:
+            self.state.add_asset(
+                "graphql_schema",
+                f"graphql_schema:{endpoint}",
+                endpoint,
+                confidence="TENTATIVE",
+                sources=["clairvoyance"],
+                attrs={"types": types[:100],
+                       "type_count": result.get("type_count", len(types)),
+                       "field_count": result.get("field_count", 0)},
+            )
+            self.log(f"  clairvoyance recovered {len(types)} type(s) on {endpoint}")
+
     async def _audit_endpoint(self, endpoint: str):
         # 1. Introspection
         self.log(f"  Testing introspection: {endpoint}...")
@@ -308,6 +362,10 @@ class GraphQLAudit(BaseModule):
                     verification={"method": "field_suggestion_returned",
                                   "url": endpoint},
                 )
+                # The leak is proven by our own probe above; clairvoyance is a
+                # candidate generator that expands it into a schema when the
+                # binary is present. Its output is recorded as evidence only.
+                await self._clairvoyance_enumerate(endpoint)
 
         # 3. Batch query test
         self.log(f"  Testing batch queries: {endpoint}...")
