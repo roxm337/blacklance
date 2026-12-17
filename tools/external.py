@@ -56,6 +56,8 @@ _BACKEND = {
 }
 _DOCKER_OK: bool | None = None
 _TOOL_BUDGET = None
+_TOOL_RETRIES = 0
+_TOOL_RETRY_BACKOFF_MS = 500
 
 _RAW_SOCKET_TOOLS = frozenset({"nmap", "naabu", "masscan"})
 
@@ -151,6 +153,16 @@ def configure_tool_backend(config: dict | None = None) -> str:
             tools_cfg.get("pids_limit", 512) or 512)))
     except (TypeError, ValueError):
         pids_limit = 512
+    global _TOOL_RETRIES, _TOOL_RETRY_BACKOFF_MS
+    try:
+        _TOOL_RETRIES = max(0, min(3, int(tools_cfg.get("retries", 0) or 0)))
+    except (TypeError, ValueError):
+        _TOOL_RETRIES = 0
+    try:
+        _TOOL_RETRY_BACKOFF_MS = max(0, min(5000, int(
+            tools_cfg.get("retry_backoff_ms", 500) or 0)))
+    except (TypeError, ValueError):
+        _TOOL_RETRY_BACKOFF_MS = 500
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", network):
         network = "bridge"
     if not re.fullmatch(r"[1-9][0-9]*(?:[bkmg])?", memory):
@@ -342,53 +354,84 @@ def tools_available() -> dict:
     ]
     return {t: tool_available(t) for t in tools}
 
+def _retryable_error(result: dict) -> bool:
+    """Transient command failures only: timeout / spawn error, never a
+    normal non-zero exit (scanners use non-zero for findings)."""
+    error = result.get("error")
+    return bool(error) and error != "deadline_exceeded"
+
+
+async def _retry_delay(attempt: int) -> None:
+    if _TOOL_RETRY_BACKOFF_MS <= 0:
+        return
+    from core.deadline import deadline_remaining
+    delay = (_TOOL_RETRY_BACKOFF_MS * (attempt + 1)) / 1000.0
+    delay = min(delay, max(0.0, deadline_remaining()))
+    if delay > 0:
+        await asyncio.sleep(delay)
+
+
 async def run_command(args: List[str], timeout: int = 120,
                       stdin_data: str = "") -> dict:
     """Run a command without shell interpolation.
 
     Docker backend: tool binaries run inside the toolchain image with
-    the repo mounted at /work, so outputs land back in reports/.
+    the repo mounted at /work, so outputs land back in reports/. Transient
+    failures (timeout or spawn error) are retried up to tools.retries times;
+    a normal non-zero exit is never retried because several scanners use it
+    to mean "findings were returned".
     """
-    # Past the module deadline, do not launch a tool that would run its own
-    # (often multi-minute) timeout straight through the orchestrator's
-    # guillotine. Return the empty result the callers already handle.
-    if _deadline_reached():
-        return {"stdout": "", "stderr": "", "exit_code": -1,
-                "error": "deadline_exceeded"}
-    timeout = _clamp_timeout(timeout)
-    docker_backend = _docker_wants(args)
-    consume_tool_budget()
-    note_wire({"transport": "docker" if docker_backend else "subprocess",
-               "commands": 1})
-    if docker_backend:
-        args = docker_run_args(args, stdin=bool(stdin_data))
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *args,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            stdin=subprocess.PIPE if stdin_data else None,
-            start_new_session=os.name != "nt",
-        )
-        stdin_bytes = stdin_data.encode() if stdin_data else None
-        stdout, stderr = await asyncio.wait_for(
-            proc.communicate(input=stdin_bytes), timeout
-        )
-        return {
-            "stdout": stdout.decode("utf-8", errors="replace"),
-            "stderr": stderr.decode("utf-8", errors="replace"),
-            "exit_code": proc.returncode or 0,
-            "error": None,
-        }
-    except asyncio.TimeoutError:
-        await terminate_tool(proc, args)
-        return {"stdout": "", "stderr": "timeout", "exit_code": -1, "error": "timeout"}
-    except asyncio.CancelledError:
-        if "proc" in locals():
-            await asyncio.shield(terminate_tool(proc, args))
-        raise
-    except Exception as exc:
-        return {"stdout": "", "stderr": str(exc), "exit_code": -1, "error": str(exc)}
+    requested_timeout = timeout
+    raw_args = list(args)
+    docker_backend = _docker_wants(raw_args)
+    attempts = _TOOL_RETRIES + 1
+    result = {"stdout": "", "stderr": "", "exit_code": -1, "error": ""}
+    for attempt in range(attempts):
+        # Past the module deadline, do not launch a tool that would run its own
+        # (often multi-minute) timeout straight through the orchestrator's
+        # guillotine. Return the empty result the callers already handle.
+        if _deadline_reached():
+            return {"stdout": "", "stderr": "", "exit_code": -1,
+                    "error": "deadline_exceeded"}
+        timeout = _clamp_timeout(requested_timeout)
+        consume_tool_budget()
+        note_wire({"transport": "docker" if docker_backend else "subprocess",
+                   "commands": 1})
+        argv = (docker_run_args(raw_args, stdin=bool(stdin_data))
+                if docker_backend else raw_args)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.PIPE if stdin_data else None,
+                start_new_session=os.name != "nt",
+            )
+            stdin_bytes = stdin_data.encode() if stdin_data else None
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(input=stdin_bytes), timeout
+            )
+            result = {
+                "stdout": stdout.decode("utf-8", errors="replace"),
+                "stderr": stderr.decode("utf-8", errors="replace"),
+                "exit_code": proc.returncode or 0,
+                "error": None,
+            }
+        except asyncio.TimeoutError:
+            await terminate_tool(proc, argv)
+            result = {"stdout": "", "stderr": "timeout", "exit_code": -1,
+                      "error": "timeout"}
+        except asyncio.CancelledError:
+            if "proc" in locals():
+                await asyncio.shield(terminate_tool(proc, argv))
+            raise
+        except Exception as exc:
+            result = {"stdout": "", "stderr": str(exc), "exit_code": -1,
+                      "error": str(exc)}
+        if not _retryable_error(result) or attempt + 1 >= attempts:
+            return result
+        await _retry_delay(attempt)
+    return result
 
 
 def parse_searchsploit_json(text: str, limit: int = 20) -> List[dict]:

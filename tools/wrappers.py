@@ -335,36 +335,53 @@ async def bash(command: str, timeout: int = 120) -> dict:
     # A tool subprocess started past the deadline would run its own full
     # timeout (sqlmap's is 900s) straight through the guillotine. Refuse to
     # launch it and report an empty result the caller already handles.
-    if deadline_reached():
-        return {"stdout": "", "stderr": "", "exit_code": -1,
-                "error": "deadline_exceeded"}
-    timeout = clamp_timeout(timeout)
-    consume_tool_budget()
-    note_wire({"transport": "subprocess", "commands": 1})
-    command = docker_wrap_shell(command)
-    try:
-        proc = await asyncio.create_subprocess_shell(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=os.name != "nt",
-        )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
-        return {
-            "stdout": stdout.decode("utf-8", errors="replace"),
-            "stderr": stderr.decode("utf-8", errors="replace"),
-            "exit_code": proc.returncode or 0,
-            "error": None,
-        }
-    except asyncio.TimeoutError:
-        await terminate_tool(proc, command)
-        return {"stdout": "", "stderr": "timeout", "exit_code": -1, "error": "timeout"}
-    except asyncio.CancelledError:
-        if "proc" in locals():
-            await asyncio.shield(terminate_tool(proc, command))
-        raise
-    except Exception as e:
-        return {"stdout": "", "stderr": str(e), "exit_code": -1, "error": str(e)}
+    from tools.external import _TOOL_RETRIES, _TOOL_RETRY_BACKOFF_MS
+    requested_timeout = timeout
+    attempts = _TOOL_RETRIES + 1
+    result = {"stdout": "", "stderr": "", "exit_code": -1, "error": ""}
+    for attempt in range(attempts):
+        if deadline_reached():
+            return {"stdout": "", "stderr": "", "exit_code": -1,
+                    "error": "deadline_exceeded"}
+        timeout = clamp_timeout(requested_timeout)
+        consume_tool_budget()
+        note_wire({"transport": "subprocess", "commands": 1})
+        wrapped = docker_wrap_shell(command)
+        try:
+            proc = await asyncio.create_subprocess_shell(
+                wrapped,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=os.name != "nt",
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
+            result = {
+                "stdout": stdout.decode("utf-8", errors="replace"),
+                "stderr": stderr.decode("utf-8", errors="replace"),
+                "exit_code": proc.returncode or 0,
+                "error": None,
+            }
+        except asyncio.TimeoutError:
+            await terminate_tool(proc, wrapped)
+            result = {"stdout": "", "stderr": "timeout", "exit_code": -1,
+                      "error": "timeout"}
+        except asyncio.CancelledError:
+            if "proc" in locals():
+                await asyncio.shield(terminate_tool(proc, wrapped))
+            raise
+        except Exception as exc:
+            result = {"stdout": "", "stderr": str(exc), "exit_code": -1,
+                      "error": str(exc)}
+        error = result.get("error")
+        if not error or error == "deadline_exceeded" or attempt + 1 >= attempts:
+            return result
+        if _TOOL_RETRY_BACKOFF_MS > 0:
+            from core.deadline import deadline_remaining
+            delay = min((_TOOL_RETRY_BACKOFF_MS * (attempt + 1)) / 1000.0,
+                        max(0.0, deadline_remaining()))
+            if delay > 0:
+                await asyncio.sleep(delay)
+    return result
 
 
 def get_engine() -> HttpEngine:
