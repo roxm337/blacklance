@@ -90,17 +90,44 @@ class PrototypePollution(BaseModule):
             self.state.skip_module(self.id, "disabled in config")
             return "skipped"
 
-        harness = AuthHarness(self.config)
-        identities = await harness.establish_all(base)
-        identity = identities[0].name if identities else None
-
         targets = self._endpoints(cfg, base)
-        if not targets:
+        client_cfg = self._client_cfg(cfg)
+        client_enabled = client_cfg.get("enabled", True) is not False
+        if not targets and not client_enabled:
             self.state.skip_module(
                 self.id,
                 "no JSON-writing endpoint (set modules.prototype_pollution.endpoints)",
             )
             return "skipped"
+
+        if targets:
+            server_status = await self._run_server(cfg, base, targets)
+            if server_status != "done":
+                return server_status
+
+        # Consolidated under one id: client-side (browser) pollution runs as
+        # a second pass when configured (or when the legacy
+        # modules.client_proto_pollution section is present).
+        if client_enabled:
+            from modules.client_proto_pollution import run_client_probe
+            result = await run_client_probe(self, client_cfg)
+            reported = int(result.get("reported", 0) or 0)
+            if result.get("status") == "skipped":
+                self.log("client-side prototype pollution skipped: "
+                         f"{result.get('reason', '')}")
+            elif reported:
+                self.log("client-side prototype pollution confirmed: "
+                         f"{reported}")
+
+        self.state.complete_module(self.id)
+        return "done"
+
+    async def _run_server(self, cfg: dict, base: str,
+                          targets: list) -> str:
+        """Server-side JSON-body probe (the original module path)."""
+        harness = AuthHarness(self.config)
+        identities = await harness.establish_all(base)
+        identity = identities[0].name if identities else None
 
         reflect = self._absolute(str(cfg.get("reflect_endpoint") or "")) \
             or targets[0]
@@ -155,9 +182,23 @@ class PrototypePollution(BaseModule):
             self.log(f"prototype pollution confirmed via {finding['asset_keys'][0]}")
         else:
             self.log("prototype pollution: no confirmation")
-
-        self.state.complete_module(self.id)
         return "done"
+
+    def _client_cfg(self, cfg: dict) -> dict:
+        """Client-side config: new `prototype_pollution.client` wins; the
+        legacy `modules.client_proto_pollution` section is still honoured."""
+        client = cfg.get("client")
+        if isinstance(client, dict):
+            return client
+        if client is True:
+            return {}
+        if client is False:
+            return {"enabled": False}
+        legacy = (self.config.get("modules", {})
+                  .get("client_proto_pollution"))
+        if isinstance(legacy, dict):
+            return legacy
+        return {"enabled": False}
 
     async def _probe(self, harness: AuthHarness, identity, url: str,
                      method: str, path: str, canary: str, reflect: str):

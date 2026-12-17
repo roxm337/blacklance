@@ -426,6 +426,12 @@ modules:
       field_probes: []
       #   - query: "{ user(id: \"{id}\") { id email } }"
       canaries: {max: 2, specs: []}
+    # clairvoyance enumerates schema via field suggestions when introspection
+    # is disabled. Candidate-only: runs after our own suggestion-leak probe,
+    # and its recovered schema is evidence/asset, never a finding on its own.
+    clairvoyance: true
+    clairvoyance_timeout: 300
+    clairvoyance_wordlist: ""
 
   cspt_audit:
     # I4: client-side path traversal. Drives a real browser with canary
@@ -680,6 +686,15 @@ modules:
       - "__proto__"
       - "constructor.prototype"
 
+    # Consolidated client-side (headless browser) pass under the same id.
+    # The legacy modules.client_proto_pollution section is still read when
+    # this block is absent.
+    client:
+      enabled: true
+      max_pages: 0
+      timeout_ms: 15000
+      wait_ms: 800
+
   cache_audit:
     enabled: true
     # WCVS is a candidate generator only: its hits are re-proven by our own
@@ -748,13 +763,6 @@ modules:
     # (endpoint, parameter) pairs to try. Each pair may send several payload
     # shapes, so this is the real bound on request volume.
     max_targets: 0
-
-  client_proto_pollution:
-    enabled: true
-    # Loads pages headless and reads Object.prototype back out of the realm.
-    max_pages: 0
-    timeout_ms: 15000
-    wait_ms: 800
 
   cache_deception:
     enabled: true

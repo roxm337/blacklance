@@ -81,7 +81,6 @@ from .csrf_audit import CSRFAudit
 from .stored_xss import StoredXSS
 from .cve_validation import CVEValidation
 from .cache_deception import CacheDeception
-from .client_proto_pollution import ClientProtoPollution
 from .llm_surface import LLMSurface
 from .prompt_injection import PromptInjection
 from .bounty_submission import BountySubmission
@@ -530,13 +529,6 @@ MODULE_REGISTRY = {
     },
     "cache_deception": {
         "class": CacheDeception,
-        "stage": 5,
-        "detectability": "medium",
-        "depends_on": ["tech_detection"],
-        "active": True,
-    },
-    "client_proto_pollution": {
-        "class": ClientProtoPollution,
         "stage": 5,
         "detectability": "medium",
         "depends_on": ["tech_detection"],

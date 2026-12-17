@@ -317,6 +317,14 @@ KNOWN_KEYS: tuple[tuple[str, object, str], ...] = (
      "verbs carrying pollution payloads"),
     ("modules.prototype_pollution.payloads", "built-in list",
      "pollution payloads sent per endpoint"),
+    ("modules.prototype_pollution.client.enabled", True,
+     "client-side browser pollution pass under the one prototype_pollution id"),
+    ("modules.prototype_pollution.client.max_pages", 0,
+     "pages loaded for client-side prototype-pollution probes"),
+    ("modules.prototype_pollution.client.timeout_ms", 15000,
+     "navigation timeout per client-side probe"),
+    ("modules.prototype_pollution.client.wait_ms", 800,
+     "settle time after DOMContentLoaded"),
     ("modules.mass_assignment.enabled", False,
      "OPT-IN: send hostile fields to your own account (can elevate it)"),
     ("modules.mass_assignment.endpoints", [],
@@ -377,6 +385,12 @@ KNOWN_KEYS: tuple[tuple[str, object, str], ...] = (
      "GraphQL canary ceiling (proof path)"),
     ("modules.graphql_audit.matrix.canaries.specs", [],
      "GraphQL canary specs"),
+    ("modules.graphql_audit.clairvoyance", True,
+     "run clairvoyance schema enumeration after a field-suggestion leak"),
+    ("modules.graphql_audit.clairvoyance_timeout", 300,
+     "clairvoyance timeout per endpoint (seconds)"),
+    ("modules.graphql_audit.clairvoyance_wordlist", "",
+     "optional GraphQL wordlist file for clairvoyance"),
     ("modules.cspt_audit.enabled", False,
      "OPT-IN: browser-driven client-side path traversal probes"),
     ("modules.cspt_audit.max_targets", 3,
@@ -578,14 +592,6 @@ KNOWN_KEYS: tuple[tuple[str, object, str], ...] = (
      "full CVE pass once an apex finding confirms"),
     ("modules.nuclei_scan.max_age_days", 30,
      "warn past this template age; stale sets miss CVEs"),
-    ("modules.client_proto_pollution.enabled", True,
-     "prove client-side prototype pollution in a headless browser"),
-    ("modules.client_proto_pollution.max_pages", 0,
-     "pages loaded for prototype-pollution probes"),
-    ("modules.client_proto_pollution.timeout_ms", 15000,
-     "navigation timeout per probe"),
-    ("modules.client_proto_pollution.wait_ms", 800,
-     "settle time after DOMContentLoaded"),
     ("modules.cache_deception.enabled", True,
      "prove authenticated responses are cacheable as static assets"),
     ("modules.cache_deception.max_paths", 4,
@@ -613,6 +619,16 @@ KNOWN_KEYS: tuple[tuple[str, object, str], ...] = (
 
 # Namespaces that moved. A config still using one runs on defaults while
 # the operator believes it is tuned — exactly the write_methods class.
+# Legacy aliases still read by the engine (e.g. modules.client_proto_pollution
+# became modules.prototype_pollution.client). Present in old configs must not
+# warn as typos; absent from new configs must not warn as missing.
+LEGACY_KEYS: tuple[str, ...] = (
+    "modules.client_proto_pollution.enabled",
+    "modules.client_proto_pollution.max_pages",
+    "modules.client_proto_pollution.timeout_ms",
+    "modules.client_proto_pollution.wait_ms",
+)
+
 RETIRED_KEYS: tuple[tuple[str, str], ...] = (
     ("xss", "moved to modules.xss_scan"),
     ("nuclei", "moved to modules.nuclei_scan"),
@@ -668,7 +684,7 @@ def unknown_warnings(config: dict) -> list[str]:
     a known module section that the engine never reads is one rename
     away from silently doing nothing.
     """
-    known = {dotted for dotted, _, _ in KNOWN_KEYS}
+    known = {dotted for dotted, _, _ in KNOWN_KEYS} | set(LEGACY_KEYS)
     found = []
 
     def walk(node: object, prefix: str) -> None:
