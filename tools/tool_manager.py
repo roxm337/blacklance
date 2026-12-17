@@ -90,6 +90,12 @@ TOOL_DEFINITIONS: list[ToolInfo] = [
     ToolInfo("clairvoyance", "GraphQL schema enumeration with introspection disabled",
              categories=["web", "api", "graphql"],
              install_cmd="pipx install clairvoyance"),
+    ToolInfo("grpcurl", "gRPC reflection and method enumeration",
+             categories=["api", "grpc"],
+             install_cmd="go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest"),
+    ToolInfo("dnsreaper", "Subdomain takeover signature scanner (AGPL-3.0 CLI)",
+             categories=["dns", "takeover"],
+             install_cmd="git clone https://github.com/punk-security/dnsReaper; pip install -r requirements.txt; run main.py via a dnsreaper wrapper"),
     # SQL / Injection
     ToolInfo("sqlmap", "Automatic SQL injection and database takeover tool",
              categories=["web", "sqli", "database"],

@@ -53,6 +53,8 @@ RUN for i in 1 2 3; do if go install github.com/sensepost/gowitness@latest; then
 # (Option A — no self-hosted infra). The framework multiplexes one
 # session per scan and kills it on exit; see PublicInteractshClient.
 RUN for i in 1 2 3; do if go install github.com/projectdiscovery/interactsh/cmd/interactsh-client@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+# grpcurl (BSD-3): gRPC server reflection + method enumeration.
+RUN for i in 1 2 3; do if go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
 
 # ── Runtime ───────────────────────────────────────────────────────
 FROM ubuntu:24.04
@@ -203,6 +205,17 @@ RUN SX=$(curl -s https://api.github.com/repos/hahwul/smugglex/releases/latest | 
  && rm -rf /tmp/smugglex.tar.gz /tmp/smugglex-* \
  && smugglex --version 2>&1 | head -n 1
 
+# dnsReaper (punk-security, AGPL-3.0 — CLI subprocess only, no linking):
+# 50+ takeover signatures with file/list intake. Own venv because its
+# pinned deps (boto3/azure/google-cloud) would collide with the system
+# python packages; results are candidate-only, dns_takeover re-checks.
+RUN git clone --depth 1 https://github.com/punk-security/dnsReaper /opt/dnsreaper \
+ && python3 -m venv /opt/venv-dnsreaper \
+ && /opt/venv-dnsreaper/bin/pip install --no-cache-dir -r /opt/dnsreaper/requirements.txt \
+ && printf '#!/bin/sh\nexec /opt/venv-dnsreaper/bin/python /opt/dnsreaper/main.py "$@"\n' > /usr/local/bin/dnsreaper \
+ && chmod +x /usr/local/bin/dnsreaper \
+ && dnsreaper --help >/dev/null 2>&1
+
 # wcvs (Hackmanit Web Cache Vulnerability Scanner, Apache-2.0): candidate
 # generator for cache poisoning/deception; cache_audit re-proves its hits.
 # Release archive names the binary `wcvs`. Latest tag has no leading v, but
@@ -296,8 +309,9 @@ RUN rm -rf /opt/*/.git \
  && rm -rf /usr/share/doc /usr/share/man \
  && rm -rf /opt/venv-harvester/lib/python3*/site-packages/pip* \
             /opt/venv-semgrep/lib/python3*/site-packages/pip* \
+            /opt/venv-dnsreaper/lib/python3*/site-packages/pip* \
  && find /usr/local/lib /opt/venv-harvester /opt/venv-semgrep \
-    -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null; true
+    /opt/venv-dnsreaper -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null; true
 
 # Sanity: every binary the framework gates on must resolve here, and
 # httpx must answer as the Go scanner (exit 0 on -version), not the
@@ -309,7 +323,7 @@ RUN for bin in nmap naabu nuclei ffuf httpx subfinder amass dnsx gau katana \
     feroxbuster droopescan cmseek maigret holehe theHarvester \
     subzy assetfinder waybackurls anew qsreplace gf chromium \
     jsluice Gxss uro gitleaks graphql-cop interactsh-client \
-    kr semgrep wcvs clairvoyance \
+    kr semgrep wcvs clairvoyance grpcurl dnsreaper \
     dig whois curl openssl; do \
     command -v "$bin" >/dev/null || echo "WARN: $bin not on PATH"; done; true
 

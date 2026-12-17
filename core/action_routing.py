@@ -109,6 +109,10 @@ CATEGORY_ACTIONS: list[tuple[str, str]] = [
     # parameter-bearing URL.
     ("graphql", "api.graphql.introspect"),
     ("introspection", "api.graphql.introspect"),
+    # gRPC reflection exposes service/method enumeration; keep it before the
+    # generic "api" tokens.
+    ("grpc", "api.grpc.reflect"),
+    ("grpcurl", "api.grpc.reflect"),
     # XML entity expansion and CRLF both live inside "injection"; neither is
     # a SQL bug, and arming the SQLi oracle for them proves the wrong thing.
     ("xxe", "web.xxe.detect"),

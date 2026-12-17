@@ -61,7 +61,7 @@ TESTABLE_NODE_TYPES = ("url", "parameter", "api_endpoint", "endpoint")
 # unreadable hairball where the three nodes that matter hide.
 GRAPH_NODE_TYPES = {
     "domain", "subdomain", "ip", "webapp", "url", "endpoint",
-    "api_endpoint", "web_path", "port", "bucket", "js_file",
+    "api_endpoint", "grpc_endpoint", "web_path", "port", "bucket", "js_file",
     "parameter", "dom_sink", "idor_collection", "identity_credential",
     "secret_candidate",
 }

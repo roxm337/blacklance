@@ -41,7 +41,7 @@ DOCKER_TOOLS = frozenset({
     "subzy", "assetfinder", "waybackurls", "dig", "whois",
     "jsluice", "gxss", "uro", "gitleaks", "graphql-cop",
     "interactsh-client", "kr", "semgrep", "schemathesis", "wcvs",
-    "smugglex", "clairvoyance",
+    "smugglex", "clairvoyance", "grpcurl", "dnsreaper",
 })
 
 _BACKEND = {
@@ -335,6 +335,7 @@ def tools_available() -> dict:
         "hakrawler", "arjun", "paramspider", "gowitness",
         "dalfox", "sqlmap", "corsy", "smuggler", "openredirex",
         "kr", "semgrep", "schemathesis", "wcvs", "smugglex", "clairvoyance",
+        "grpcurl", "dnsreaper",
     ]
     return {t: tool_available(t) for t in tools}
 
@@ -1644,6 +1645,198 @@ async def clairvoyance_scan(endpoint: str, output_dir: str = "reports",
         "stdout": result.get("stdout", "")[:10000],
         "stderr": result.get("stderr", "")[:5000],
         "exit_code": result.get("exit_code"),
+        "error": result.get("error"),
+    }
+
+
+def _grpc_authority(value: str) -> tuple[str, bool]:
+    """Return (host:port, plaintext) from a URL or bare host:port."""
+    text = str(value or "").strip()
+    if not text:
+        return "", False
+    if text.startswith(("http://", "https://", "grpc://", "grpcs://")):
+        parsed = urlparse(text)
+        plaintext = (parsed.scheme or "").lower() in ("http", "grpc")
+        host = parsed.hostname or ""
+        port = parsed.port or (80 if plaintext else 443)
+        return (f"{host}:{port}" if host else ""), plaintext
+    parsed = urlparse("//" + text)
+    host = parsed.hostname or ""
+    port = parsed.port or 443
+    return (f"{host}:{port}" if host else ""), False
+
+
+def parse_grpcurl_names(text: str) -> list[str]:
+    """Service or method names from `grpcurl list` output, order-preserving."""
+    names = []
+    for line in str(text or "").splitlines():
+        value = line.strip()
+        if not value or " " in value or "\t" in value:
+            continue
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", value):
+            continue
+        if value not in names:
+            names.append(value)
+    return names
+
+
+async def grpcurl_reflect(target: str, timeout: int = 60,
+                          max_time: int = 10, max_services: int = 5) -> dict:
+    """Enumerate gRPC services/methods via server reflection (observation).
+
+    Runs `grpcurl list`, then `list <service>` and `describe <service>` for a
+    bounded number of services. No RPC is invoked; a reflection-enabled server
+    reveals its own API surface. BSD-3 tool.
+    """
+    if not tool_available("grpcurl"):
+        return {"available": False, "services": [], "methods": {},
+                "describe": {}, "error": "missing"}
+    authority, plaintext = _grpc_authority(target)
+    if not authority:
+        return {"available": False, "services": [], "methods": {},
+                "describe": {}, "error": "no host in target"}
+    base = ["grpcurl"]
+    base.append("-plaintext" if plaintext else "-insecure")
+    base += ["-max-time", str(max(1, int(max_time)))]
+
+    first = await run_command(base + [authority, "list"], timeout=timeout)
+    services = parse_grpcurl_names(first.get("stdout", ""))
+    methods: dict[str, list] = {}
+    describe: dict[str, str] = {}
+    for service in services[:max(1, int(max_services))]:
+        listed = await run_command(
+            base + [authority, "list", service], timeout=timeout)
+        methods[service] = parse_grpcurl_names(listed.get("stdout", ""))
+        desc = await run_command(
+            base + [authority, "describe", service], timeout=timeout)
+        describe[service] = str(desc.get("stdout", "") or "")[:2000]
+    return {
+        "available": True,
+        "authority": authority,
+        "plaintext": plaintext,
+        "services": services,
+        "service_count": len(services),
+        "methods": methods,
+        "method_count": sum(len(v) for v in methods.values()),
+        "describe": describe,
+        "stdout": str(first.get("stdout", "") or "")[:10000],
+        "stderr": str(first.get("stderr", "") or "")[:5000],
+        "exit_code": first.get("exit_code"),
+        "error": first.get("error"),
+    }
+
+
+def parse_dnsreaper_report(content) -> list:
+    """Parse dnsReaper's JSON array (or empty/streamed output) into candidates.
+
+    dnsReaper writes nothing at all when there are no findings and a JSON
+    array streamed one object per line otherwise. Every entry is a candidate:
+    the caller's own named classifier remains the prover.
+    """
+    if isinstance(content, (bytes, bytearray)):
+        content = content.decode("utf-8", errors="replace")
+    if isinstance(content, str):
+        text = content.strip()
+        if not text:
+            return []
+        try:
+            data = json.loads(text)
+        except (ValueError, TypeError):
+            data = []
+            for line in text.splitlines():
+                line = line.strip().rstrip(",")
+                if not line or line in ("[", "]"):
+                    continue
+                try:
+                    item = json.loads(line)
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(item, dict):
+                    data.append(item)
+    else:
+        data = content
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list):
+        return []
+    hits = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        def _records(key, record=item):
+            value = record.get(key)
+            return [str(v) for v in value] if isinstance(value, list) else []
+        hits.append({
+            "domain": str(item.get("domain") or ""),
+            "signature": str(item.get("signature") or ""),
+            "info": str(item.get("info") or ""),
+            "confidence": str(item.get("confidence") or ""),
+            "a_records": _records("a_records"),
+            "aaaa_records": _records("aaaa_records"),
+            "cname_records": _records("cname_records"),
+            "ns_records": _records("ns_records"),
+            "more_info_url": str(item.get("more_info_url") or ""),
+        })
+    return hits
+
+
+async def dnsreaper_scan(targets, output_dir: str = "reports",
+                         timeout: int = 180, parallelism: int = 2,
+                         disable_probable: bool = False,
+                         resolver: str = "") -> dict:
+    """Run dnsReaper over a host list (file provider) and parse candidates.
+
+    Candidate-only: the native `classify_takeover_risk` classifier remains
+    the prover. AGPL-3.0 tool invoked as a subprocess only.
+    """
+    if not tool_available("dnsreaper"):
+        return {"available": False, "results": [], "error": "missing"}
+    if isinstance(targets, str):
+        targets = [targets]
+    hosts = [str(t).strip() for t in (targets or []) if str(t).strip()]
+    if not hosts:
+        return {"available": True, "results": [], "report_file": "",
+                "input_file": "", "exit_code": 0, "stdout": "", "stderr": "",
+                "error": None}
+    out_dir = Path(output_dir)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "results": [],
+                "error": f"output dir: {exc}"}
+    token = secrets.token_hex(6)
+    input_path = out_dir / f"dnsreaper_in_{token}.txt"
+    report_path = out_dir / f"dnsreaper_{token}.json"
+    try:
+        input_path.write_text("\n".join(hosts) + "\n", encoding="utf-8")
+    except OSError as exc:
+        return {"available": False, "results": [],
+                "error": f"input file: {exc}"}
+    args = [
+        "dnsreaper", "file", "--filename", input_path.as_posix(),
+        "--out", report_path.as_posix(), "--out-format", "json",
+        "--parallelism", str(max(1, int(parallelism))), "--nocolour",
+    ]
+    if disable_probable:
+        args.append("--disable-probable")
+    if resolver:
+        args += ["--resolver", str(resolver)]
+    result = await run_command(args, timeout=timeout)
+    candidates = []
+    if report_path.exists():
+        try:
+            candidates = parse_dnsreaper_report(
+                report_path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            candidates = []
+    return {
+        "available": True,
+        "results": candidates,
+        "report_file": str(report_path) if report_path.exists() else "",
+        "input_file": str(input_path),
+        "exit_code": result.get("exit_code"),
+        "stdout": str(result.get("stdout", "") or "")[:5000],
+        "stderr": str(result.get("stderr", "") or "")[:5000],
         "error": result.get("error"),
     }
 
