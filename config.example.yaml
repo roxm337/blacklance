@@ -680,12 +680,25 @@ modules:
       - "__proto__"
       - "constructor.prototype"
 
+  cache_audit:
+    enabled: true
+    # WCVS is a candidate generator only: its hits are re-proven by our own
+    # marker-and-cacheable oracle and never filed from tool output alone.
+    wcvs: true
+    wcvs_max_targets: 1             # crawler disabled; one URL per run default
+    wcvs_timeout: 300
+
   http_smuggling:
     enabled: true
     te_cl: true                     # also try the TE.CL framing disagreement
     h2: true                        # H2.CL/H2.TE when ALPN negotiates h2
     h2c: true                       # ...and over cleartext prior-knowledge h2c
     max_te_variants: 0              # Transfer-Encoding obfuscations (0 = all)
+    # smugglex widens the candidate surface (H2/h2c/TE). Never confirms:
+    # core/http_smuggle.py is the sole prover. Admitted through opsec as a
+    # high-detectability operation (it can poison shared caches).
+    smugglex: true
+    smugglex_timeout: 300
 
     # Hosts to hand to smuggler. Left empty, URLs from recon are used.
     # Results land as TENTATIVE, never as confirmed findings: smuggling needs a

@@ -43,6 +43,7 @@ def test_unkeyed_reflection_on_cacheable_response_is_high(monkeypatch):
 
     monkeypatch.setattr(ca, "curl", fake_curl)
     monkeypatch.setattr(ca, "curl_with_status", fake_cws)
+    monkeypatch.setattr(ca, "tool_available", lambda name: False)
 
     m = CacheAudit(st, {"target": {"domain": "acme.com", "active": False},
                         "modules": {}, "paths": {}})
@@ -70,6 +71,7 @@ def test_reflection_without_cacheability_is_not_reported(monkeypatch):
 
     monkeypatch.setattr(ca, "curl", fake_curl)
     monkeypatch.setattr(ca, "curl_with_status", fake_cws)
+    monkeypatch.setattr(ca, "tool_available", lambda name: False)
 
     m = CacheAudit(st, {"target": {"domain": "acme.com", "active": False},
                         "modules": {}, "paths": {}})

@@ -6,7 +6,6 @@ import asyncio
 import shutil
 import subprocess
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Optional
 
 
@@ -76,12 +75,18 @@ TOOL_DEFINITIONS: list[ToolInfo] = [
     ToolInfo("smuggler", "HTTP request smuggling tool",
              categories=["web", "smuggling"],
              install_cmd="pipx install smuggler"),
+    ToolInfo("smugglex", "HTTP request smuggling scanner — H2/h2c/TE breadth",
+             categories=["web", "smuggling"],
+             install_cmd="brew install hahwul/smugglex/smugglex or download the release from https://github.com/hahwul/smugglex/releases"),
     ToolInfo("corsy", "CORS misconfiguration scanner",
              categories=["web", "cors"],
              install_cmd="pipx install corsy"),
     ToolInfo("openredirex", "Open redirect scanner",
              categories=["web", "redirect"],
              install_cmd="go install github.com/theblackturtle/openredirex@latest"),
+    ToolInfo("wcvs", "Web cache poisoning and deception scanner (candidate generator)",
+             categories=["web", "cache"],
+             install_cmd="download the wcvs release from https://github.com/Hackmanit/Web-Cache-Vulnerability-Scanner/releases"),
     # SQL / Injection
     ToolInfo("sqlmap", "Automatic SQL injection and database takeover tool",
              categories=["web", "sqli", "database"],

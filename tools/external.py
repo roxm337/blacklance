@@ -40,7 +40,8 @@ DOCKER_TOOLS = frozenset({
     "theHarvester", "maigret", "cmseek", "joomscan", "paramspider",
     "subzy", "assetfinder", "waybackurls", "dig", "whois",
     "jsluice", "gxss", "uro", "gitleaks", "graphql-cop",
-    "interactsh-client", "kr", "semgrep", "schemathesis",
+    "interactsh-client", "kr", "semgrep", "schemathesis", "wcvs",
+    "smugglex",
 })
 
 _BACKEND = {
@@ -333,7 +334,7 @@ def tools_available() -> dict:
         "nikto", "whatweb", "gobuster", "feroxbuster",
         "hakrawler", "arjun", "paramspider", "gowitness",
         "dalfox", "sqlmap", "corsy", "smuggler", "openredirex",
-        "kr", "semgrep", "schemathesis",
+        "kr", "semgrep", "schemathesis", "wcvs", "smugglex",
     ]
     return {t: tool_available(t) for t in tools}
 
@@ -1326,6 +1327,218 @@ async def smuggler_scan(target: str, timeout: int = 300) -> dict:
         "stdout": result["stdout"][:20000],
         "stderr": result["stderr"][:5000],
         "exit_code": result["exit_code"],
+        "error": result.get("error"),
+    }
+
+
+def parse_wcvs_report(report) -> list:
+    """Flatten a WCVS JSON report into candidate records.
+
+    Every entry is a candidate: WCVS output is never a finding on its own.
+    Only websites whose result has `isVulnerable: true` are kept, and each
+    check becomes one record with the identifier and reason the caller
+    needs to reproduce the technique with its own oracle.
+    """
+    if not isinstance(report, dict):
+        return []
+    candidates = []
+    for site in report.get("websites") or []:
+        if not isinstance(site, dict):
+            continue
+        url = str(site.get("url") or "")
+        for result in site.get("results") or []:
+            if not isinstance(result, dict) or not result.get("isVulnerable"):
+                continue
+            technique = str(result.get("technique") or "")
+            checks = result.get("checks") or []
+            if not isinstance(checks, list) or not checks:
+                candidates.append({
+                    "url": url, "technique": technique, "identifier": "",
+                    "reason": "", "reflections": [],
+                })
+                continue
+            for check in checks:
+                if not isinstance(check, dict):
+                    continue
+                reflections = check.get("reflections") or []
+                candidates.append({
+                    "url": url,
+                    "technique": technique,
+                    "identifier": str(check.get("identifier") or ""),
+                    "reason": str(check.get("reason") or ""),
+                    "reflections": (
+                        [str(r) for r in reflections]
+                        if isinstance(reflections, list) else []
+                    ),
+                })
+    return candidates
+
+
+async def wcvs_scan(target: str, output_dir: str = "reports",
+                    timeout: int = 300, req_rate: float = 2.0,
+                    cache_buster: str = "") -> dict:
+    """Run WCVS against one URL; return flattened candidate hits.
+
+    Candidate-only: the caller must re-prove every hit with its own oracle.
+    Bounded by design — request rate capped, the crawler disabled
+    (`--recursivity 0`) so it cannot leave the supplied URL, time-based cache
+    inference off (`--skiptimebased`, a false-positive source), and a unique
+    cache-buster passed so probes do not collide with cached state.
+    """
+    if not tool_available("wcvs"):
+        return {"available": False, "results": [], "error": "missing"}
+    out_dir = Path(output_dir)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "results": [],
+                "error": f"output dir: {exc}"}
+    before = {p.name for p in out_dir.glob("WCVS_*_Report.json")}
+    buster = cache_buster or f"osintcb{secrets.token_hex(4)}"
+    rate = max(0.1, float(req_rate))
+    args = [
+        "wcvs", "-u", target,
+        "-gr", "-gp", f"{out_dir.as_posix().rstrip('/')}/",
+        "-rr", f"{rate:g}",
+        "-v", "1", "--nostatusline",
+        "--skiptimebased",
+        "--recursivity", "0",
+        "-cb", buster,
+    ]
+    result = await run_command(args, timeout=timeout)
+    report_file = ""
+    report_data = {}
+    try:
+        new_reports = sorted(
+            (p for p in out_dir.glob("WCVS_*_Report.json")
+             if p.name not in before),
+            key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        new_reports = []
+    if new_reports:
+        report_file = str(new_reports[0])
+        try:
+            report_data = json.loads(
+                new_reports[0].read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            report_data = {}
+    return {
+        "available": True,
+        "results": parse_wcvs_report(report_data),
+        "report_file": report_file,
+        "report_found": bool(report_data),
+        "stdout": result["stdout"][:20000],
+        "stderr": result["stderr"][:5000],
+        "exit_code": result["exit_code"],
+        "error": result.get("error"),
+    }
+
+
+def parse_smugglex_report(report) -> list:
+    """Flatten smugglex JSON (batch envelope or single scan) into candidates.
+
+    Only checks with `vulnerable: true` are kept. Every entry is a candidate:
+    `core/http_smuggle.py` remains the sole prover of a desync.
+    """
+    if isinstance(report, (str, bytes, bytearray)):
+        try:
+            report = json.loads(report)
+        except (ValueError, TypeError):
+            return []
+    if not isinstance(report, dict):
+        return []
+    entries = report.get("results")
+    if not isinstance(entries, list):
+        entries = [report] if isinstance(report.get("checks"), list) else []
+    hits = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        target = str(entry.get("target") or "")
+        checks = entry.get("checks")
+        if not isinstance(checks, list):
+            continue
+        for check in checks:
+            if not isinstance(check, dict) or not check.get("vulnerable"):
+                continue
+            signals = check.get("detection_signals")
+            diagnostics = check.get("diagnostics")
+            payload = check.get("payload")
+            hits.append({
+                "target": target,
+                "check_type": str(check.get("check_type") or ""),
+                "confidence": str(check.get("confidence") or ""),
+                "payload_index": check.get("payload_index"),
+                "normal_status": str(check.get("normal_status") or ""),
+                "attack_status": str(check.get("attack_status") or ""),
+                "normal_duration_ms": check.get("normal_duration_ms"),
+                "attack_duration_ms": check.get("attack_duration_ms"),
+                "detection_signals": (
+                    [str(s) for s in signals]
+                    if isinstance(signals, list) else []),
+                "diagnostics": (
+                    [str(s) for s in diagnostics]
+                    if isinstance(diagnostics, list) else []),
+                "payload": str(payload)[:2000] if payload else "",
+            })
+    return hits
+
+
+async def smugglex_scan(target: str, output_dir: str = "reports",
+                        timeout: int = 300, socket_timeout: int = 10,
+                        requests_delay_ms: int = 0, concurrency: int = 1,
+                        max_payloads: int = 0, checks: str = "",
+                        insecure: bool = True) -> dict:
+    """Run smugglex against one URL; return vulnerable checks as candidates.
+
+    Candidate-only: `core/http_smuggle.py` stays the sole prover. A JSON
+    report is written under `output_dir` and read back; smugglex's exit code
+    1 means a vulnerability was reported, not that the run failed.
+    """
+    if not tool_available("smugglex"):
+        return {"available": False, "results": [], "error": "missing"}
+    out_dir = Path(output_dir)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "results": [],
+                "error": f"output dir: {exc}"}
+    report_path = out_dir / f"smugglex_{secrets.token_hex(6)}.json"
+    args = [
+        "smugglex", "--json", "-q",
+        "-o", report_path.as_posix(),
+        "-t", str(max(1, int(socket_timeout))),
+        "-j", str(max(1, int(concurrency))),
+    ]
+    if requests_delay_ms and int(requests_delay_ms) > 0:
+        args += ["-d", str(int(requests_delay_ms))]
+    if max_payloads and int(max_payloads) > 0:
+        args += ["--max-payloads", str(int(max_payloads))]
+    if checks:
+        args += ["-c", str(checks)]
+    if insecure:
+        args.append("-k")
+    args.append(target)
+    result = await run_command(args, timeout=timeout)
+    report_data = None
+    if report_path.exists():
+        try:
+            report_data = json.loads(
+                report_path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            report_data = None
+    if report_data is None:
+        try:
+            report_data = json.loads(result.get("stdout") or "")
+        except (ValueError, TypeError):
+            report_data = {}
+    return {
+        "available": True,
+        "results": parse_smugglex_report(report_data),
+        "report_file": str(report_path) if report_path.exists() else "",
+        "exit_code": result.get("exit_code"),
+        "stdout": result.get("stdout", "")[:20000],
+        "stderr": result.get("stderr", "")[:5000],
         "error": result.get("error"),
     }
 

@@ -364,7 +364,8 @@ def test_docker_routed_tools_cover_gated_binaries():
     skip there (theHarvester/maigret/corsy/cmseek/joomscan did)."""
     from tools.external import DOCKER_TOOLS
     for name in ("theHarvester", "maigret", "corsy", "cmseek", "joomscan",
-                 "paramspider", "openredirex", "kr", "smuggler"):
+                 "paramspider", "openredirex", "kr", "smuggler", "wcvs",
+                 "smugglex"):
         assert name in DOCKER_TOOLS, name
 
 

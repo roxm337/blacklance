@@ -14,16 +14,32 @@ it — the impact if real is severe, but the tool has not shown a desync
 that survives scrutiny.
 """
 
-import http.client
-import re
 import secrets
 import socket
-import ssl
 from urllib.parse import urlparse
 
 from core import http_smuggle
+from core.opsec import OpsecPolicy
 from modules.base import BaseModule
-from tools.external import smuggler_scan, tool_available
+from tools.external import smuggler_scan, smugglex_scan, tool_available
+
+
+def format_smugglex_candidate(hit: dict) -> str:
+    """One compact evidence line for a smugglex vulnerable check."""
+    parts = [str(hit.get("check_type") or "?")]
+    if hit.get("confidence"):
+        parts.append(f"confidence={hit['confidence']}")
+    signals = hit.get("detection_signals") or []
+    if signals:
+        parts.append("signals=" + ",".join(str(s) for s in signals))
+    if hit.get("normal_status") or hit.get("attack_status"):
+        parts.append(f"status={hit.get('normal_status', '')}"
+                     f"->{hit.get('attack_status', '')}")
+    if (hit.get("normal_duration_ms") is not None
+            or hit.get("attack_duration_ms") is not None):
+        parts.append(f"ms={hit.get('normal_duration_ms')}"
+                     f"->{hit.get('attack_duration_ms')}")
+    return " | ".join(parts)
 
 
 def h2_verdict(responses: dict, marker: str) -> tuple:
@@ -61,6 +77,27 @@ class HTTPSmuggling(BaseModule):
         if not have_smuggler:
             self.log("smuggler not installed — native desync oracles only")
 
+        # smugglex widens the candidate surface (H2/h2c and TE breadth) but
+        # never confirms: core/http_smuggle.py stays the sole prover. It can
+        # poison shared caches, so it is admitted through the run's opsec
+        # posture like any other high-detectability operation.
+        smugglex_enabled = cfg.get("smugglex", True) is not False
+        have_smugglex = smugglex_enabled and tool_available("smugglex")
+        if smugglex_enabled and not have_smugglex:
+            self.log("smugglex not installed — smuggler candidate sweep only")
+        smugglex_policy = OpsecPolicy(self.config) if have_smugglex else None
+        smugglex_state = {"blocked": False}
+
+        async def run_smugglex(target: str) -> int:
+            if not have_smugglex or smugglex_state["blocked"]:
+                return 0
+            decision = smugglex_policy.admit("high")
+            if not decision.allowed:
+                smugglex_state["blocked"] = True
+                self.log(f"  smugglex gated by opsec: {decision.reason}")
+                return 0
+            return await self._smugglex_sweep(target)
+
         limit = int(cfg.get("max_targets", 0) or 0)
         confirmed = 0
         reported = 0
@@ -69,11 +106,15 @@ class HTTPSmuggling(BaseModule):
             if not ambiguous:
                 self.log(f"  {target}: strict header handling "
                          f"({ambiguity_note}) — smuggler would be noise here")
+                target_confirmed = False
                 if cfg.get("h2", True) and await self._h2_desync(target):
                     confirmed += 1
-                    continue
-                if cfg.get("h2c", True) and await self._h2c_desync(target):
+                    target_confirmed = True
+                elif cfg.get("h2c", True) and await self._h2c_desync(target):
                     confirmed += 1
+                    target_confirmed = True
+                if not target_confirmed:
+                    reported += await run_smugglex(target)
                 continue
             if await self._desync_oracle(target, "cl_te"):
                 confirmed += 1
@@ -111,50 +152,106 @@ class HTTPSmuggling(BaseModule):
             if cfg.get("h2c", True) and await self._h2c_desync(target):
                 confirmed += 1
                 continue
-            if not have_smuggler:
-                continue
-            result = await smuggler_scan(target, timeout=300)
-            hits = result.get("results", [])
-            evidence_id = self.state.add_evidence(
-                self.id, "smuggler", target,
-                {"results": hits, "stdout": result.get("stdout", ""),
-                 "exit_code": result.get("exit_code"),
-                 "stderr": result.get("stderr", "")},
-            )
-            if hits:
-                reported += len(hits)
-                self.state.add_finding(
-                    title=f"HTTP smuggling candidate: {target}",
-                    # Unconfirmed. The impact if real is severe, but the tool
-                    # has not shown a desync that survives scrutiny.
-                    severity="MEDIUM",
-                    confidence="TENTATIVE",
-                    category="HTTP Request Smuggling",
-                    description=(
-                        f"smuggler returned {len(hits)} candidate line(s) for "
-                        f"{target}. This is a fuzzer's output, not a confirmed "
-                        "desync: a request-smuggling bug needs a front-end and "
-                        "a back-end server that disagree on request boundaries, "
-                        "and that has not been shown here. Reproduce it with a "
-                        "controlled two-request sequence before treating it as "
-                        "a finding — the impact if genuine is high, so it is "
-                        "worth the hour."
-                    ),
-                    evidence=[str(hit) for hit in hits[:15]],
-                    evidence_refs=[evidence_id],
-                    remediation=(
-                        "Normalise HTTP parsing between front end and back end: "
-                        "reject ambiguous Content-Length/Transfer-Encoding "
-                        "combinations, and use a single parser with identical "
-                        "rules on both hops."
-                    ),
-                    verified=False,
-                )
+            reported += await run_smugglex(target)
+            if have_smuggler:
+                reported += await self._smuggler_sweep(target)
 
         self.state.complete_module(self.id)
         self.log(f"HTTP smuggling: {confirmed} desync-confirmed, "
                  f"{reported} unconfirmed candidates")
         return "done"
+
+    async def _smuggler_sweep(self, target: str) -> int:
+        result = await smuggler_scan(target, timeout=300)
+        hits = result.get("results", [])
+        evidence_id = self.state.add_evidence(
+            self.id, "smuggler", target,
+            {"results": hits, "stdout": result.get("stdout", ""),
+             "exit_code": result.get("exit_code"),
+             "stderr": result.get("stderr", "")},
+        )
+        if not hits:
+            return 0
+        self.state.add_finding(
+            title=f"HTTP smuggling candidate: {target}",
+            # Unconfirmed. The impact if real is severe, but the tool has not
+            # shown a desync that survives scrutiny.
+            severity="MEDIUM",
+            confidence="TENTATIVE",
+            category="HTTP Request Smuggling",
+            description=(
+                f"smuggler returned {len(hits)} candidate line(s) for "
+                f"{target}. This is a fuzzer's output, not a confirmed "
+                "desync: a request-smuggling bug needs a front-end and "
+                "a back-end server that disagree on request boundaries, "
+                "and that has not been shown here. Reproduce it with a "
+                "controlled two-request sequence before treating it as "
+                "a finding — the impact if genuine is high, so it is "
+                "worth the hour."
+            ),
+            evidence=[str(hit) for hit in hits[:15]],
+            evidence_refs=[evidence_id],
+            remediation=(
+                "Normalise HTTP parsing between front end and back end: "
+                "reject ambiguous Content-Length/Transfer-Encoding "
+                "combinations, and use a single parser with identical "
+                "rules on both hops."
+            ),
+            verified=False,
+        )
+        return len(hits)
+
+    async def _smugglex_sweep(self, target: str) -> int:
+        """Record smugglex's vulnerable checks as TENTATIVE candidates only.
+
+        core/http_smuggle.py remains the sole prover: a smugglex hit never
+        becomes a CONFIRMED finding. If the tool errors, the module continues.
+        """
+        cfg = self._cfg()
+        try:
+            timeout = int(cfg.get("smugglex_timeout", 300) or 300)
+        except (TypeError, ValueError):
+            timeout = 300
+        try:
+            result = await smugglex_scan(target, timeout=timeout)
+        except Exception as exc:  # broke helper must not fail the module
+            self.log(f"  smugglex failed on {target}: {exc}")
+            return 0
+        hits = result.get("results", []) if isinstance(result, dict) else []
+        evidence_id = self.state.add_evidence(
+            self.id, "smugglex", target,
+            {"results": hits,
+             "report_file": result.get("report_file", ""),
+             "exit_code": result.get("exit_code"),
+             "stderr": result.get("stderr", ""),
+             "error": result.get("error")},
+        )
+        if not hits:
+            return 0
+        self.state.add_finding(
+            title=f"HTTP smuggling candidate (smugglex): {target}",
+            severity="MEDIUM",
+            confidence="TENTATIVE",
+            category="HTTP Request Smuggling",
+            description=(
+                f"smugglex reported {len(hits)} vulnerable check(s) for "
+                f"{target}. This is a scanner candidate, not a confirmed "
+                "desync: core/http_smuggle.py is the sole prover and has not "
+                "surfaced a ghost request here. Reproduce with a controlled "
+                "two-request sequence before treating it as a finding — the "
+                "impact if genuine is high, so it is worth the hour."
+            ),
+            evidence=[format_smugglex_candidate(h) for h in hits[:15]],
+            evidence_refs=[evidence_id],
+            remediation=(
+                "Normalise HTTP parsing between front end and back end: "
+                "reject ambiguous Content-Length/Transfer-Encoding "
+                "combinations, and use a single parser with identical "
+                "rules on both hops."
+            ),
+            verified=False,
+        )
+        return len(hits)
 
     def _cfg(self) -> dict:
         cfg = self.config.get("modules", {}).get(self.id, {})

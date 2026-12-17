@@ -48,6 +48,9 @@ def _run(tool_present=True, results=(), module_cfg=None):
                return_value=tool_present), \
          patch("modules.http_smuggling.smuggler_scan",
                return_value=available), \
+         patch("modules.http_smuggling.smugglex_scan",
+               return_value={"available": True, "results": [],
+                             "exit_code": 0, "stdout": "", "stderr": ""}), \
          patch.object(HTTPSmuggling, "_ambiguous",
                       lambda self, target: _always_ambiguous(self, target)), \
          patch.object(HTTPSmuggling, "_desync_oracle",
@@ -111,6 +114,9 @@ def test_each_target_gets_its_own_finding():
          patch("modules.http_smuggling.smuggler_scan",
                return_value={"available": True,
                              "results": ["[!] potential smuggling"],
+                             "exit_code": 0, "stdout": "", "stderr": ""}), \
+         patch("modules.http_smuggling.smugglex_scan",
+               return_value={"available": True, "results": [],
                              "exit_code": 0, "stdout": "", "stderr": ""}), \
          patch.object(HTTPSmuggling, "_ambiguous",
                       lambda self, target: _always_ambiguous(self, target)), \
@@ -182,6 +188,9 @@ def test_the_target_list_is_capped(configured, expected):
          patch("modules.http_smuggling.smuggler_scan",
                return_value={"available": True, "results": [],
                              "exit_code": 0, "stdout": "", "stderr": ""}) as scan, \
+         patch("modules.http_smuggling.smugglex_scan",
+               return_value={"available": True, "results": [],
+                             "exit_code": 0, "stdout": "", "stderr": ""}), \
          patch.object(HTTPSmuggling, "_ambiguous",
                       lambda self, target: _always_ambiguous(self, target)), \
          patch.object(HTTPSmuggling, "_desync_oracle",
@@ -277,6 +286,9 @@ def test_max_te_variants_caps_the_obfuscation_sweep():
     with patch("modules.http_smuggling.tool_available", return_value=True), \
          patch("modules.http_smuggling.smuggler_scan",
                return_value=available), \
+         patch("modules.http_smuggling.smugglex_scan",
+               return_value={"available": True, "results": [],
+                             "exit_code": 0, "stdout": "", "stderr": ""}), \
          patch.object(HTTPSmuggling, "_ambiguous",
                       lambda self, target: _always_ambiguous(self, target)), \
          patch.object(HTTPSmuggling, "_desync_oracle", new=never):

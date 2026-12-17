@@ -192,6 +192,27 @@ RUN case "$TARGETARCH" in \
  && wget -q -O /tmp/ferox.tar.gz "https://github.com/epi052/feroxbuster/releases/latest/download/${FERARCH}-linux-feroxbuster.tar.gz" \
  && tar -xzf /tmp/ferox.tar.gz -C /usr/local/bin feroxbuster 2>/dev/null; rm -f /tmp/ferox.tar.gz; true
 
+# smugglex (hahwul, MIT): HTTP/1.1 + real-H2/h2c smuggling candidate
+# scanner. Release archive holds a single `smugglex` binary under a
+# versioned directory; -k skips TLS verification on scan targets.
+RUN SX=$(curl -s https://api.github.com/repos/hahwul/smugglex/releases/latest | jq -r .tag_name) \
+ && case "$TARGETARCH" in arm64) SXARCH="aarch64" ;; *) SXARCH="x86_64" ;; esac \
+ && wget -q -O /tmp/smugglex.tar.gz "https://github.com/hahwul/smugglex/releases/download/${SX}/smugglex-${SX}-linux-${SXARCH}.tar.gz" \
+ && tar -xzf /tmp/smugglex.tar.gz -C /tmp \
+ && install -m0755 "$(find /tmp/smugglex-* -maxdepth 2 -name smugglex -type f | head -n 1)" /usr/local/bin/smugglex \
+ && rm -rf /tmp/smugglex.tar.gz /tmp/smugglex-* \
+ && smugglex --version 2>&1 | head -n 1
+
+# wcvs (Hackmanit Web Cache Vulnerability Scanner, Apache-2.0): candidate
+# generator for cache poisoning/deception; cache_audit re-proves its hits.
+# Release archive names the binary `wcvs`. Latest tag has no leading v, but
+# strip one defensively when building the asset name.
+RUN WV=$(curl -s https://api.github.com/repos/Hackmanit/Web-Cache-Vulnerability-Scanner/releases/latest | jq -r .tag_name) \
+ && case "$TARGETARCH" in arm64) WVARCH="arm64" ;; *) WVARCH="amd64" ;; esac \
+ && wget -q -O /tmp/wcvs.tar.gz "https://github.com/Hackmanit/Web-Cache-Vulnerability-Scanner/releases/download/${WV}/web-cache-vulnerability-scanner_${WV#v}_linux_${WVARCH}.tar.gz" \
+ && tar -xzf /tmp/wcvs.tar.gz -C /usr/local/bin wcvs && rm /tmp/wcvs.tar.gz \
+ && wcvs --help >/dev/null 2>&1
+
 # graphql-cop (dolevf): GraphQL security auditor our graphql module
 # corroborates against. (GraphQLer was dropped: nothing in the framework
 # imports or shells to it, and it dragged in an ML stack — litellm,
@@ -284,11 +305,11 @@ RUN rm -rf /opt/*/.git \
 RUN httpx -version >/dev/null 2>&1
 RUN for bin in nmap naabu nuclei ffuf httpx subfinder amass dnsx gau katana \
     searchsploit wpscan nikto joomscan whatweb hakrawler arjun gowitness dalfox \
-    sqlmap corsy smuggler openredirex paramspider trufflehog testssl.sh gobuster \
+    sqlmap corsy smuggler smugglex openredirex paramspider trufflehog testssl.sh gobuster \
     feroxbuster droopescan cmseek maigret holehe theHarvester \
     subzy assetfinder waybackurls anew qsreplace gf chromium \
     jsluice Gxss uro gitleaks graphql-cop interactsh-client \
-    kr semgrep \
+    kr semgrep wcvs \
     dig whois curl openssl; do \
     command -v "$bin" >/dev/null || echo "WARN: $bin not on PATH"; done; true
 
