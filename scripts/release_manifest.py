@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
 # Conservative tool license inventory. Anything not listed is UNKNOWN and is
 # queued for the owner's licensing decision rather than guessed.
 TOOL_LICENSES = {
+    "amass": "Apache-2.0",
     "arjun": "AGPL-3.0",
     "assetfinder": "MIT",
     "cmseek": "GPL-3.0",
@@ -183,6 +184,25 @@ def check_release(root: Path = ROOT) -> list[str]:
                     for v in templates.values()):
                 problems.append(
                     f"{TOOL_VERSION_FILE} templates are missing/unpinned")
+            if dockerfile.exists():
+                source_text = dockerfile.read_text() + "\n" + str(
+                    (Path(root) / "tools" / "mobsf.py").read_text()
+                    if (Path(root) / "tools" / "mobsf.py").exists() else "")
+                for tool, version in sorted((tool_map or {}).items()):
+                    version = str(version or "")
+                    if version and version != "unpinned" \
+                            and version not in source_text:
+                        problems.append(
+                            f"Dockerfile.tools does not contain pinned "
+                            f"version for {tool}: {version}")
+                if isinstance(templates, dict):
+                    for name, version in sorted(templates.items()):
+                        version = str(version or "")
+                        if version and version != "unpinned" \
+                                and version not in dockerfile.read_text():
+                            problems.append(
+                                f"Dockerfile.tools does not contain pinned "
+                                f"template for {name}: {version}")
     return problems
 
 

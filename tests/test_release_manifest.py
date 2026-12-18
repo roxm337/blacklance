@@ -150,3 +150,23 @@ def test_python_license_reads_spdx_license_expression():
             return values.get(key, default)
 
     assert rm._python_license(Meta()) == "BSD-3-Clause"
+
+
+def test_check_release_flags_literal_version_drift(tmp_path):
+    import shutil
+
+    (tmp_path / "docker").mkdir()
+    (tmp_path / "VERSION").write_text("1.2.3")
+    shutil.copy(ROOT / "docker" / "tool_versions.json",
+                tmp_path / "docker" / "tool_versions.json")
+    (tmp_path / "docker" / "Dockerfile.tools").write_text(PINNED)
+    original = rm._git
+    rm._git = lambda *args: ""
+    try:
+        problems = rm.check_release(tmp_path)
+    finally:
+        rm._git = original
+    assert any("does not contain pinned version for nuclei" in p
+               for p in problems), problems
+    assert any("does not contain pinned template for nuclei-templates" in p
+               for p in problems), problems
