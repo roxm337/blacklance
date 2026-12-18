@@ -74,6 +74,8 @@ def _same_host(candidate: str, *allowed: str) -> bool:
     if cand_loop and any(item in LOOPBACK_HOSTS for item in anchors):
         return True
 
+    # A hosted instance grants no authority over its parent service.
+    # A parent is allowed only when separately included in the anchors.
     for anchor in anchors:
         if anchor in LOOPBACK_HOSTS:
             # `foo.localhost` is still local, but never `notlocalhost`.
@@ -84,9 +86,6 @@ def _same_host(candidate: str, *allowed: str) -> bool:
         if ":" in anchor or ":" in candidate:
             continue
         if candidate.endswith("." + anchor):
-            return True
-        # The configured base may itself be a subdomain.
-        if anchor.endswith("." + candidate) and candidate.count(".") >= 1:
             return True
     return False
 

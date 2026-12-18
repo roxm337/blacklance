@@ -37,6 +37,52 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def local_file(root: Path, relative: str) -> Path:
+    """Resolve a saved relative file without following links out of its record."""
+    if not isinstance(relative, str) or not relative or "\x00" in relative:
+        raise ValueError("Invalid record path")
+    name = Path(relative)
+    if name.anchor or ".." in name.parts:
+        raise ValueError("Invalid record path")
+    root = root.resolve()
+    path = root / name
+    if path.resolve() != path or not path.is_file():
+        raise ValueError("Missing or redirected record file")
+    return path
+
+
+def checked_evidence(root: Path, item: dict) -> tuple[Path, bytes]:
+    """Validate the same bytes that the local viewer will parse."""
+    path = local_file(root, item.get("path"))
+    data = path.read_bytes()
+    if ("sha256" in item and hashlib.sha256(data).hexdigest() != item["sha256"]
+            or "size_bytes" in item and len(data) != item["size_bytes"]):
+        raise ValueError("Evidence differs from the stored record")
+    return path, data
+
+
+def validate_index(state, files=None) -> None:
+    """Do not replace an indexed digest with the hash of already altered bytes."""
+    root = _root(state)
+    index = getattr(state, "evidence", {}) or {}
+    recorded = {entry["path"]: entry for entry in files} if files is not None else None
+    for item in index.get("items", []):
+        if "sha256" not in item:
+            # Legacy items cannot establish the original content.
+            continue
+        try:
+            path = local_file(root, item.get("path"))
+            if recorded is None:
+                digest, size = _sha256(path), path.stat().st_size
+            else:
+                entry = recorded[str(path.relative_to(root))]
+                digest, size = entry["sha256"], entry["size_bytes"]
+        except (KeyError, OSError, RuntimeError, ValueError) as exc:
+            raise ValueError("Missing or unreadable indexed evidence") from exc
+        if digest != item["sha256"] or size != item.get("size_bytes", size):
+            raise ValueError("Indexed evidence has changed since collection")
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -49,6 +95,8 @@ def _candidate_paths(state, extra_paths: Iterable) -> list[Path]:
     root = _root(state)
     evidence_dir = Path(getattr(state, "evidence_dir",
                                 root / "evidence")).resolve()
+    if not evidence_dir.is_relative_to(root):
+        raise ValueError("Invalid evidence directory")
     paths: list[Path] = []
     if evidence_dir.exists():
         paths.extend(path for path in evidence_dir.rglob("*")
@@ -77,11 +125,13 @@ def build_manifest(state, extra_paths: Iterable = ()) -> dict:
             relative = str(path.relative_to(root))
         except ValueError:
             continue
+        path = local_file(root, relative)
         files.append({
             "path": relative,
             "sha256": _sha256(path),
             "size_bytes": path.stat().st_size,
         })
+    validate_index(state, files)
     manifest = {
         "schema_version": 1,
         "generated_at": _now(),
@@ -130,40 +180,48 @@ def verify_manifest(state, manifest_path: str | Path = "",
         return {"ok": False, "reason": "manifest has no file list"}
 
     changed, missing = [], []
+    seen = set()
+    total = 0
     for entry in files:
         if not isinstance(entry, dict):
             changed.append("<invalid entry>")
             continue
-        relative = str(entry.get("path") or "")
-        path = (root / relative).resolve()
-        if not path.is_relative_to(root):
-            changed.append(relative or "<empty path>")
+        relative = entry.get("path")
+        size = entry.get("size_bytes")
+        if (not isinstance(relative, str) or not relative or relative in seen
+                or type(size) is not int or size < 0):
+            changed.append("<invalid entry>")
             continue
-        if not path.is_file():
+        seen.add(relative)
+        total += size
+        try:
+            path = local_file(root, relative)
+            if _sha256(path) != entry.get("sha256") or path.stat().st_size != size:
+                changed.append(relative)
+        except (ValueError, RuntimeError, OSError):
             missing.append(relative)
-            continue
-        if _sha256(path) != entry.get("sha256") \
-                or path.stat().st_size != entry.get("size_bytes"):
-            changed.append(relative)
 
     stored = str(manifest.get("manifest_sha256") or "")
     canonical = json.dumps(
         {key: value for key, value in manifest.items()
          if key != "manifest_sha256"},
         sort_keys=True, separators=(",", ":")).encode("utf-8")
-    manifest_ok = stored == hashlib.sha256(canonical).hexdigest()
+    manifest_ok = (manifest.get("schema_version") == 1
+                   and manifest.get("file_count") == len(files)
+                   and manifest.get("total_bytes") == total
+                   and stored == hashlib.sha256(canonical).hexdigest())
 
-    anchor_ok = None
-    if anchor_file.is_file():
-        try:
-            anchor = json.loads(anchor_file.read_text(encoding="utf-8"))
-            anchor_ok = str(anchor.get("manifest_sha256") or "") == stored
-        except (OSError, ValueError):
-            anchor_ok = False
+    try:
+        anchor = json.loads(anchor_file.read_text(encoding="utf-8"))
+        anchor_ok = (isinstance(anchor, dict) and anchor.get("schema_version") == 1
+                     and anchor.get("manifest") == MANIFEST_NAME
+                     and anchor.get("manifest_sha256") == stored)
+    except (OSError, ValueError):
+        anchor_ok = False
 
     return {
         "ok": bool(manifest_ok and not changed and not missing
-                   and anchor_ok is not False),
+                   and anchor_ok),
         "files_checked": len(files),
         "changed": changed,
         "missing": missing,

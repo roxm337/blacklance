@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
-from core.evidence_manifest import write_manifest
+from core.evidence_manifest import validate_index, write_manifest
 from core.fingerprints import fingerprint as _fingerprint
 from core.fingerprints import finding_url as _finding_url
 from core.history import (annotate, annotate_assets, coverage_retests,
@@ -15,6 +15,7 @@ from core.history import (annotate, annotate_assets, coverage_retests,
                           save as save_history)
 from core.poc import write_pocs
 from core.persistence import atomic_json, atomic_text, file_lock
+from core.redaction import sanitize
 from core.scoring import score_label
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
@@ -51,13 +52,15 @@ def _finding_on_target(finding: dict, target: str,
     base = target_text if "://" in target_text else f"https://{target_text}"
     urls = []
     for key in finding.get("asset_keys", []) or []:
-        value = str(key)
-        candidate = value.split(":", 1)[1] if ":" in value else value
-        if candidate.startswith(("http://", "https://")):
+        value = str(key).strip()
+        candidate = (value if value.lower().startswith(("http://", "https://"))
+                     else value.partition(":")[2].strip())
+        if candidate.lower().startswith(("http://", "https://")):
             urls.append(candidate)
     verification = finding.get("verification") or {}
-    if verification.get("url"):
-        urls.append(str(verification["url"]))
+    for field in ("url", "bypass_url"):
+        if verification.get(field):
+            urls.append(str(verification[field]))
     if not urls:
         return True
     if any(in_scope_url(url, base, target_text) for url in urls):
@@ -80,7 +83,8 @@ def build_report_bundle(state: Any, target: str) -> dict:
     # not a target result. Keep findings without URL assets (posture/TLS/email)
     # because their scope is the engagement itself.
     origin_ips = _confirmed_origin_ips(state)
-    findings = [item for item in findings_all
+    # Legacy saved records may contain non-boolean verification flags.
+    findings = [{**item, "verified": item.get("verified") is True} for item in findings_all
                 if _finding_on_target(item, target, origin_ips)]
     filtered = len(findings_all) - len(findings)
     assets = list(state.assets.get("nodes", []))
@@ -169,6 +173,7 @@ def write_report_bundle(state: Any, target: str) -> dict:
             check_revision = getattr(state, "check_revision", None)
             if check_revision:
                 check_revision()
+            validate_index(state)
             return _write_report_bundle(state, target)
 
 
@@ -226,18 +231,27 @@ def _write_report_bundle(state: Any, target: str) -> dict:
         retested=coverage["assets"])
     bundle["findings"] = annotated
     bundle["metadata"]["observation_id"] = observation_id
-    atomic_text(paths["report"], render_markdown(bundle))
-    atomic_text(paths["executive_summary"], render_executive_summary(bundle))
-    atomic_json(paths["summary"], bundle)
-    findings_payload = dict(state.findings)
-    findings_payload["findings"] = list(bundle.get("findings") or [])
+    # Preserve content-derived identities, then redact before formatting.
+    # Formatting first can split a credential across separate lines or fields.
+    public = sanitize(bundle)
+    # Asset type names such as "secret" also occur as numeric counter labels.
+    public["assets"]["counts_by_type"] = dict(bundle["assets"]["counts_by_type"])
+    public["assets"]["samples_by_type"] = {
+        kind: samples if isinstance(samples, list) else [samples]
+        for kind, samples in public["assets"]["samples_by_type"].items()
+    }
+    atomic_text(paths["report"], render_markdown(public))
+    atomic_text(paths["executive_summary"], render_executive_summary(public))
+    atomic_json(paths["summary"], public)
+    findings_payload = sanitize({k: v for k, v in state.findings.items() if k != "findings"})
+    findings_payload["findings"] = public["findings"]
     atomic_json(paths["findings"], findings_payload)
     atomic_json(paths["sarif"], render_sarif(bundle))
     atomic_json(paths["defectdojo"], render_defectdojo(bundle))
     paths["regression"] = output_dir / f"{target}_regression.json"
     atomic_json(paths["regression"],
-                regression(bundle, diff, asset_diff, coverage=coverage))
-    paths["pocs"] = Path(write_pocs(state, target, bundle, output_dir)["dir"])
+                sanitize(regression(bundle, diff, asset_diff, coverage=coverage)))
+    paths["pocs"] = Path(write_pocs(state, target, public, output_dir)["dir"])
     save_history(history_path, updated)
     manifest = write_manifest(
         state, extra_paths=[*paths.values(), history_path])
@@ -271,7 +285,8 @@ def render_sarif(bundle: dict) -> dict:
     findings = list(bundle.get("findings") or [])
     rules = {}
     results = []
-    for finding in findings:
+    for original in findings:
+        finding = sanitize(original)
         category = str(finding.get("category") or "Uncategorised")
         rule_id = _rule_id(category)
         level = SARIF_LEVELS.get(str(finding.get("severity") or "").upper(),
@@ -289,11 +304,11 @@ def render_sarif(bundle: dict) -> dict:
             "level": level,
             "message": {"text": message},
             "partialFingerprints": {
-                "osintAgent/v1": _fingerprint(finding, url)},
+                "osintAgent/v1": _fingerprint(original)},
             "properties": {
                 "severity": finding.get("severity"),
                 "confidence": finding.get("confidence"),
-                "verified": bool(finding.get("verified")),
+                "verified": finding.get("verified") is True,
                 "risk_score": finding.get("risk_score"),
                 "category": category,
             },
@@ -341,7 +356,8 @@ def render_defectdojo(bundle: dict) -> dict:
     finding IDs are renumbered.
     """
     findings = []
-    for finding in bundle.get("findings") or []:
+    for original in bundle.get("findings") or []:
+        finding = sanitize(original)
         url = _finding_url(finding)
         severity = DEFECTDOJO_SEVERITY.get(
             str(finding.get("severity") or "").upper(), "Info")
@@ -360,12 +376,12 @@ def render_defectdojo(bundle: dict) -> dict:
             "numerical_severity": DEFECTDOJO_RANK[severity],
             "description": description.strip(),
             "active": True,
-            "verified": bool(finding.get("verified")),
+            "verified": finding.get("verified") is True,
             "false_p": False,
             "duplicate": False,
             "dynamic_finding": bool(url),
             "static_finding": not bool(url),
-            "unique_id_from_tool": _fingerprint(finding, url),
+            "unique_id_from_tool": _fingerprint(original),
             "component_name": url or str(
                 (bundle.get("metadata") or {}).get("target") or ""),
             "date": str(finding.get("created_at") or ""),

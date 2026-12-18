@@ -9,6 +9,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from typing import Optional, Union
 
+from core.evidence_manifest import local_file
 from core.persistence import atomic_json, file_lock, valid_snapshot
 
 logger = logging.getLogger("osint-agent")
@@ -94,13 +95,14 @@ class StateManager:
     def __init__(self, output_dir: str):
         self.output_dir = Path(output_dir)
         self.state_dir = self.output_dir / "state"
+        self.evidence_dir = self.state_dir / "evidence"
+        self._check_storage()
         self.state_dir.mkdir(parents=True, exist_ok=True)
 
         self.assets_file = self.state_dir / "assets.json"
         self.findings_file = self.state_dir / "findings.json"
         self.module_file = self.state_dir / "module.json"
         self.evidence_file = self.state_dir / "evidence.json"
-        self.evidence_dir = self.state_dir / "evidence"
         self.evidence_dir.mkdir(exist_ok=True)
 
         self.snapshot_file = self.state_dir / "snapshot.json"
@@ -324,6 +326,9 @@ class StateManager:
                     intelligence: Optional[dict] = None) -> str:
         from core.scoring import score_finding
         from core.taxonomy import classify
+        # A string such as "false" cannot establish verification, including
+        # when the record merges into an existing finding.
+        verified = verified is True
         if risk_score is None:
             risk_score = score_finding(
                 severity, confidence, asset_keys, category,
@@ -697,8 +702,13 @@ class StateManager:
 
     # ── Evidence Management ───────────────────────────────────────
 
+    def _check_storage(self):
+        if self.state_dir.is_symlink() or self.evidence_dir.is_symlink():
+            raise ValueError("Refusing redirected state or evidence directory")
+
     def add_evidence(self, module_id: str, evidence_type: str, subject: str,
                      data: Union[dict, list, str]) -> str:
+        self._check_storage()
         eid = self._next_evidence_id()
         # Stale managers can allocate the same display ID before save detects
         # their conflict. Never let either overwrite the other's proof bytes.
@@ -740,11 +750,11 @@ class StateManager:
         if not item.get("sha256"):
             return {"ok": False, "reason": "legacy evidence has no digest"}
         try:
-            path = (self.output_dir / item["path"]).resolve()
+            path = local_file(self.output_dir, item.get("path"))
             if not path.is_relative_to(self.evidence_dir.resolve()):
                 return {"ok": False, "reason": "invalid evidence path"}
             actual = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError:
+        except (OSError, ValueError, RuntimeError):
             return {"ok": False, "reason": "missing or unreadable evidence"}
         return {"ok": actual == item["sha256"], "sha256": actual}
 
@@ -764,6 +774,7 @@ class StateManager:
             age = max(0.0, float(min_age_seconds))
         except (TypeError, ValueError):
             age = 3600.0
+        self._check_storage()
         cutoff = time.time() - age
         with file_lock(self.lock_file):
             committed = self._load_snapshot() or {}
@@ -784,7 +795,7 @@ class StateManager:
             removed: list[str] = []
             skipped_recent: list[str] = []
             for path in sorted(self.evidence_dir.glob("EVIDENCE-*.json")):
-                if not path.is_file():
+                if path.is_symlink() or not path.is_file():
                     continue
                 scanned += 1
                 if path.resolve() in referenced:
@@ -819,6 +830,7 @@ class StateManager:
 
     def _discard_uncommitted_evidence(self) -> None:
         """Remove proof files written by a save that was rejected as stale."""
+        self._check_storage()
         for path in self._uncommitted_evidence:
             try:
                 path.unlink()
@@ -832,6 +844,7 @@ class StateManager:
     def save(self):
         if not self._dirty:
             return
+        self._check_storage()
         with file_lock(self.lock_file):
             try:
                 self.check_revision()
@@ -847,6 +860,7 @@ class StateManager:
                         "module": self.module, "evidence": self.evidence}
             if not valid_snapshot(snapshot):
                 raise ValueError("Cannot commit an invalid investigation snapshot")
+            self._check_identity(snapshot)
             # This one replace is the commit point for all four stores.
             self._write_json(self.snapshot_file, snapshot)
             self._revision = revision + 1
@@ -916,12 +930,27 @@ class StateManager:
             return data
         return default
 
+    def _check_identity(self, snapshot):
+        # Assessment creation publishes metadata only after its first commit.
+        metadata_file = self.output_dir / "assessment.json"
+        if not metadata_file.exists():
+            return
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        module = snapshot["module"]
+        if (not isinstance(metadata, dict) or metadata.get("assessment_id") != self.output_dir.name
+                or module.get("assessment") != metadata
+                or module.get("investigation_id") != self.output_dir.name):
+            raise ValueError("Assessment identity does not match the committed snapshot")
+
     def _load_snapshot(self):
         if not self.snapshot_file.exists():
+            if (self.output_dir / "assessment.json").exists():
+                raise ValueError("Missing committed assessment snapshot")
             return None
         data = json.loads(self.snapshot_file.read_text())
         if not valid_snapshot(data):
             raise ValueError(f"Invalid investigation snapshot: {self.snapshot_file}")
+        self._check_identity(data)
         return data
 
     def _write_json(self, path: Path, data: dict):

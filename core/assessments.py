@@ -79,6 +79,11 @@ class AssessmentStore:
         return path
 
     def open(self, assessment_id: str) -> Assessment:
+        assessment, _ = self.open_snapshot(assessment_id)
+        return assessment
+
+    def open_snapshot(self, assessment_id: str) -> tuple[Assessment, dict]:
+        """Return the exact committed generation checked against the selected ID."""
         path = self.directory(assessment_id)
         try:
             meta = json.loads((path / "assessment.json").read_text())
@@ -100,7 +105,7 @@ class AssessmentStore:
         if (not valid_snapshot(snapshot) or snapshot["module"].get("assessment") != meta
                 or snapshot["module"].get("investigation_id") != assessment_id):
             raise ValueError("Assessment identity does not match its committed snapshot")
-        return Assessment(path, meta)
+        return Assessment(path, meta), snapshot
 
     def list(self) -> list[Assessment]:
         if not self.service_dir.exists():

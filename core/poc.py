@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.persistence import atomic_json, atomic_text
-from core.redaction import sensitive_key
+from core.redaction import sanitize, sensitive_key
 from core.validators import inject_param, redact_for_log
 
 URL_KEYS = ("url", "test_url", "probe_url", "payload_url", "target", "endpoint")
@@ -54,7 +54,7 @@ def _load_evidence(state, finding: dict) -> list:
         except (OSError, ValueError, KeyError):
             continue
         if isinstance(doc.get("data"), (dict, list, str)):
-            data.append(doc["data"])
+            data.append(sanitize(doc["data"]))
     return data
 
 

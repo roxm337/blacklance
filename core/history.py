@@ -1,11 +1,14 @@
 """Observation history. Absence is untested unless a negative retest is supplied."""
 
+import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 from core.fingerprints import fingerprint, finding_url
 from core.persistence import atomic_json
+from core.redaction import sanitize, sensitive_key
 
 VERSION = 2
 
@@ -16,6 +19,36 @@ def _now() -> str:
 
 def empty() -> dict:
     return {"version": VERSION, "findings": {}}
+
+
+def _history_id(key: str, sensitive: bool) -> str:
+    """Keep ordinary keys readable and avoid merging different redacted URLs."""
+    if not key or re.fullmatch(r"redacted-sha256:[0-9a-f]{64}", key):
+        return key
+    if not sensitive and sanitize(key) == key:
+        return key
+    return "redacted-sha256:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def _redacted_history(history: dict) -> dict:
+    # Asset URLs are dictionary keys. A value-only scrub misses them, and
+    # older baselines may carry those URLs into subsequent regression reports.
+    result = {**history, "findings": sanitize(history["findings"])}
+    if "assets" in history:
+        assets = {}
+        for key, value in history["assets"].items():
+            sensitive = sensitive_key(value.get("type"))
+            safe_key = _history_id(key, sensitive)
+            if safe_key in assets:
+                raise ValueError("Conflicting asset identities in history")
+            entry = sanitize(value)
+            if sensitive:
+                entry["value"] = "<redacted>"
+            if isinstance(value.get("last_run_id"), str):
+                entry["last_run_id"] = _history_id(value["last_run_id"], sensitive)
+            assets[safe_key] = entry
+        result["assets"] = assets
+    return result
 
 
 def load(path, *, strict: bool = False) -> dict:
@@ -35,15 +68,15 @@ def load(path, *, strict: bool = False) -> dict:
             or any(not isinstance(entry, dict) for entry in data.get("assets", {}).values())):
         raise ValueError(f"Unsupported or invalid history baseline: {path}")
     assets = data.get("assets")
-    return {"version": data.get("version", VERSION),
-            "findings": data["findings"],
-            "assets": assets if isinstance(assets, dict) else {}}
+    return _redacted_history({"version": data.get("version", VERSION),
+                              "findings": data["findings"],
+                              "assets": assets if isinstance(assets, dict) else {}})
 
 
 def save(path, history: dict) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    atomic_json(target, history)
+    atomic_json(target, _redacted_history(history))
 
 
 def annotate(findings: list, history: dict, now: str | None = None, *,
@@ -140,12 +173,15 @@ def annotate_assets(assets: list, history: dict,
     diff = {"new": [], "recurring": [], "resolved": [], "untested": []}
     seen = set()
     for asset in assets:
-        key = str(asset.get("key") or "").strip()
+        raw_key = str(asset.get("key") or "").strip()
+        sensitive = sensitive_key(asset.get("type"))
+        key = _history_id(raw_key, sensitive)
         if not key or key in seen:
             continue
         seen.add(key)
         previous = updated["assets"].get(key)
-        item_observation = (observation_ids or {}).get(key, observation)
+        item_observation = _history_id((observation_ids or {}).get(raw_key, observation),
+                                       sensitive)
         same_run = bool(previous and previous.get("last_run_id") == item_observation)
         if same_run:
             status = previous.get("history_status", "recurring")
@@ -163,7 +199,7 @@ def annotate_assets(assets: list, history: dict,
                           in (asset.get("sources") or []) if str(source)})
         entry = {
             "type": asset.get("type", ""),
-            "value": asset.get("value", ""),
+            "value": "<redacted>" if sensitive else sanitize(asset.get("value", "")),
             "sources": sources,
             "first_seen": first_seen,
             "last_seen": previous["last_seen"] if same_run else stamp,
