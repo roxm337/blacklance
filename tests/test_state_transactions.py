@@ -193,3 +193,42 @@ def test_rerun_clears_stale_success_and_old_skip_reasons(tmp_path):
     assert not state.is_module_complete("m")
     assert not state.module["skipped"]
     assert not state.module["blocked"]
+
+
+def test_stale_evidence_writer_cleans_its_uncommitted_proof(tmp_path):
+    first, stale = StateManager(str(tmp_path)), StateManager(str(tmp_path))
+    eid = first.add_evidence("m", "json", "first", {"proof": "first"})
+    first.save()
+    stale.add_evidence("m", "json", "stale", {"proof": "stale"})
+    stale_path = tmp_path / stale.evidence["items"][0]["path"]
+    assert stale_path.exists()
+    with pytest.raises(StateConflictError):
+        stale.save()
+    assert not stale_path.exists(), "stale writer left an orphan evidence file"
+    restored = StateManager(str(tmp_path))
+    assert restored.verify_evidence(eid)["ok"]
+    assert len(restored.evidence["items"]) == 1
+
+
+def test_failed_snapshot_write_keeps_uncommitted_evidence_for_retry(tmp_path, monkeypatch):
+    state = StateManager(str(tmp_path))
+    state.add_asset("domain", "one", "one")
+    state.save()
+    state.add_evidence("m", "json", "second", {"proof": "second"})
+    proof_path = tmp_path / state.evidence["items"][0]["path"]
+    real_write = state._write_json
+
+    def fail_snapshot(path, data):
+        if path == state.snapshot_file:
+            raise OSError("disk full")
+        real_write(path, data)
+
+    monkeypatch.setattr(state, "_write_json", fail_snapshot)
+    with pytest.raises(OSError):
+        state.save()
+    assert proof_path.exists(), "retryable save failure must not delete proof"
+    monkeypatch.setattr(state, "_write_json", real_write)
+    state.save()
+    restored = StateManager(str(tmp_path))
+    assert len(restored.evidence["items"]) == 1
+    assert restored.verify_evidence("EVIDENCE-0001")["ok"]

@@ -151,6 +151,10 @@ class StateManager:
         self.evidence.setdefault("items", [])
         self.module.setdefault("investigation_id", uuid.uuid4().hex)
         self._dirty = False
+        # Evidence files written since the last successful save. If a stale
+        # writer is rejected, its unindexed proof bytes are removed instead
+        # of accumulating as orphan files.
+        self._uncommitted_evidence: list[Path] = []
 
     # ── Asset Management ──────────────────────────────────────────
 
@@ -715,6 +719,7 @@ class StateManager:
             "created_at": item["created_at"],
             "data": data,
         })
+        self._uncommitted_evidence.append(path)
         item.update({"schema_version": 1,
                      "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                      "size_bytes": path.stat().st_size})
@@ -744,11 +749,30 @@ class StateManager:
 
     # ── Persistence ───────────────────────────────────────────────
 
+    def _discard_uncommitted_evidence(self) -> None:
+        """Remove proof files written by a save that was rejected as stale."""
+        for path in self._uncommitted_evidence:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                logger.warning("Could not remove uncommitted evidence %s: %s",
+                               path, exc)
+        self._uncommitted_evidence.clear()
+
     def save(self):
         if not self._dirty:
             return
         with file_lock(self.lock_file):
-            self.check_revision()
+            try:
+                self.check_revision()
+            except StateConflictError:
+                # This manager's evidence is unindexed and can never be
+                # committed by this instance; a retry without reload is
+                # invalid, so clean up its proof bytes now.
+                self._discard_uncommitted_evidence()
+                raise
             revision = self._revision
             snapshot = {"schema_version": 1, "revision": revision + 1,
                         "assets": self.assets, "findings": self.findings,
@@ -759,6 +783,7 @@ class StateManager:
             self._write_json(self.snapshot_file, snapshot)
             self._revision = revision + 1
             self._dirty = False
+            self._uncommitted_evidence.clear()
             # Compatibility views are not the transaction source of truth.
             # A failed export must not make a successful commit look lost.
             for path, data in ((self.assets_file, self.assets),
