@@ -233,19 +233,25 @@ def redact_secret(value: str) -> str:
 # argv values (sqlmap --cookie/--headers, wpscan --api-token) and
 # reflecting-endpoint echoes land in stdout captures verbatim.
 _REDACT_PATTERNS = (
+    # Remove URL user information as a unit, including percent-encoded values.
+    (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^/?#\s@]+@"), r"\1***@"),
+    # Key/value pairs in messages, including quoted values containing spaces.
+    (re.compile(r"""(?ix)\b((?:password|passwd|(?:client[_-]?)?secret|"""
+                r"""(?:access|refresh|auth|id|api)[_-]?token|token|"""
+                r"""session(?:[_-]?id)?|api[_-]?key)\b"""
+                r"""['"]?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&;,'"}]+)"""),
+     r"\1***"),
     # Flag form first (--cookie X): swallows the quote that longer
     # patterns would otherwise trip on.
     (re.compile(r"--(api-token|cookie|headers)\s+(\S+)"), r"--\1 ***"),
     # Bearer tokens before bare Authorization (which would eat "Bearer").
     (re.compile(r"(?i)\b(bearer\s+)([A-Za-z0-9._~+/-]+)"), r"\1***"),
+    (re.compile(r"(?i)\b(authorization\s*[:=]\s*)basic\s+[^\s'\",;]+"), r"\1***"),
     (re.compile(r"(?i)\b(authorization\s*[:=]\s*)(?!bearer\b)([^\s'\"]+)"),
      r"\1***"),
     # Cookie: a=b; c=d  /  Cookie: a=b
     (re.compile(r"(?i)\b(cookie\s*[:=]\s*)([^\s;'\"]+(?:\s*;\s*[^\s;'\"]+)*)"),
      r"\1***"),
-    # api_key=xxx, apiKey: "xxx", 'api_key': 'xxx'
-    (re.compile(r"(?i)\b(api[_-]?key|api[_-]?token)\b(['\"]?\s*[:=]\s*['\"]?)([^'\"\s,}]+)"),
-     r"\1\2***"),
     # ?key=xxx& / ?access_token=xxx in echoed URLs and captured page URLs.
     (re.compile(r"(?i)([?&](?:api[_-]?key|key|token|access_token|"
                 r"refresh_token|id_token|auth_token|session|sessionid|"

@@ -1,14 +1,4 @@
-"""Shared redaction primitives (I1).
-
-Extracted from ``core/audit_log`` (keyed sanitize + truncate) and
-``core/validators`` (string scrub patterns) so traffic capture, mutation
-records and operation rows all apply the same OPSEC treatment. The
-extraction is behavior-preserving: the audit log imports these helpers
-under its old names and its tests must pass unchanged.
-
-Traffic capture additionally applies header allowlisting and JWT-shaped
-token scrubbing (see :func:`redact_headers`, :func:`redact_jwt_like`).
-"""
+"""Shared credential redaction for audit, operation, mutation and traffic records."""
 
 from __future__ import annotations
 
@@ -21,12 +11,14 @@ SENSITIVE_KEYS = {
     "password", "passwd", "secret", "token", "api_key", "apikey",
     "access_token", "refresh_token", "auth_token", "private_key",
     "cookie", "authorization", "auth", "bearer", "session",
-    "sessionid", "session_id", "client_secret", "credential",
+    "sessionid", "session_id", "client_secret", "credential", "credentials",
+    "proxy_authorization", "x_apikey", "x_api_key",
 }
 
 
 def sensitive_key(key: Any) -> bool:
-    normalized = str(key).strip().lower().replace("-", "_")
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(key).strip())
+    normalized = normalized.lower().replace("-", "_")
     if normalized in SENSITIVE_KEYS:
         return True
     return normalized.endswith(("_password", "_secret", "_token", "_cookie",
@@ -37,14 +29,15 @@ def sanitize(value: Any) -> Any:
     """Recursively redact keyed secrets and credentials embedded in strings."""
     if isinstance(value, dict):
         return {
-            str(key): ("<redacted>" if sensitive_key(key) and item
+            str(key): ("<redacted>" if sensitive_key(key) and item is not None
                        else sanitize(item))
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple, set)):
         return [sanitize(item) for item in value]
     if isinstance(value, str):
-        return redact_for_log(value)
+        # A caller can supply a serialized object in a message or result.
+        return redact_body(value)
     return value
 
 
@@ -103,10 +96,10 @@ def redact_body(body: str) -> str:
             import json
             parsed = json.loads(text)
             cleaned = sanitize(parsed)
-            # Keyed sanitize does not know every credential-shaped value;
-            # JWT shapes are scrubbed wherever they appear, as promised by
-            # the module docstring.
+            # Re-serialize the parsed object so duplicate fields cannot leak.
             return redact_jwt_like(json.dumps(cleaned, sort_keys=True))
         except (ValueError, TypeError):
             pass
+        except RecursionError:
+            return "<redacted>"
     return redact_jwt_like(redact_for_log(text))

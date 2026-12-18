@@ -19,7 +19,6 @@ stale-writer rejection would fight two writers mid-module.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import threading
 import time
@@ -29,6 +28,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from core.audit_log import _sanitize, _truncate
+from core.ledger_integrity import ZERO_HASH, digest, verify_chain
 from core.persistence import file_lock
 
 
@@ -47,13 +47,6 @@ TERMINAL_CLEANUP = {"verified", "failed", "not_required"}
 _KINDS = {
     "http_write", "upload", "object_create", "session", "config_change",
 }
-
-
-def _canonical(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str)
-
-
-_ZERO_HASH = "0" * 64
 
 
 def _now() -> str:
@@ -79,7 +72,7 @@ class MutationLedger:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._seq = 0
-        self._last_hash = _ZERO_HASH
+        self._last_hash = ZERO_HASH
         self._file = None
 
         with file_lock(self.path.with_suffix(self.path.suffix + ".lock")):
@@ -90,7 +83,9 @@ class MutationLedger:
                         raise MutationLedgerError(
                             f"existing mutation log is corrupted at seq "
                             f"{state.get('broken_at_seq')}")
-                self._load_tail()
+                    self._seq, self._last_hash = state["records"], state["last_hash"]
+                else:
+                    self._load_tail()
             self._tail_signature = self._signature()
 
     # ── lifecycle ─────────────────────────────────────────────────
@@ -98,7 +93,7 @@ class MutationLedger:
     def _signature(self):
         try:
             stat = self.path.stat()
-            return stat.st_ino, stat.st_size, stat.st_mtime_ns
+            return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
         except FileNotFoundError:
             return None
 
@@ -111,7 +106,7 @@ class MutationLedger:
                     last = json.loads(line)
         if last:
             self._seq = int(last.get("seq", 0))
-            self._last_hash = last.get("hash", _ZERO_HASH)
+            self._last_hash = last.get("hash", ZERO_HASH)
 
     def open(self) -> "MutationLedger":
         if self._file is None or self._file.closed:
@@ -135,14 +130,14 @@ class MutationLedger:
                         or integrity["records"] < self._seq):
                     raise MutationLedgerError(
                         "mutation log changed or was corrupted before append")
-                self._load_tail()
+                self._seq, self._last_hash = integrity["records"], integrity["last_hash"]
                 if self._file and not self._file.closed:
                     self._file.close()
             self.open()
             sequence = self._seq + 1
-            payload = {"schema_version": 1, "seq": sequence, **payload,
+            payload = {"schema_version": 1, "seq": sequence, **_sanitize(payload),
                        "prev": self._last_hash}
-            h = hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
+            h = digest(payload)
             payload["hash"] = h
             self._file.write(json.dumps(payload, sort_keys=True) + "\n")
             self._file.flush()
@@ -176,8 +171,7 @@ class MutationLedger:
             "target": _sanitize(_truncate(target or {})),
             "before_state": {
                 "captured_at": _now(),
-                "digest_sha256": hashlib.sha256(
-                    _canonical(raw_before).encode("utf-8")).hexdigest(),
+                "digest_sha256": digest(raw_before),
                 "summary": _truncate(raw_before, 500),
             },
             "owned_objects": [
@@ -281,42 +275,7 @@ class MutationLedger:
     # ── verification ──────────────────────────────────────────────
 
     def verify(self) -> dict:
-        if not self.path.exists():
-            return {"ok": True, "records": 0}
-        prev = _ZERO_HASH
-        count = 0
-        with self.path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                count += 1
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    return {"ok": False, "records": count,
-                            "broken_at_seq": count, "reason": "invalid JSON"}
-                if not isinstance(record, dict):
-                    return {"ok": False, "records": count,
-                            "broken_at_seq": count, "reason": "invalid record"}
-                stored_hash = record.get("hash")
-                if type(record.get("seq")) is not int \
-                        or record.get("seq") != count:
-                    return {"ok": False, "records": count,
-                            "broken_at_seq": count,
-                            "reason": "non-contiguous sequence"}
-                recomputed = hashlib.sha256(_canonical({
-                    key: value for key, value in record.items()
-                    if key != "hash"
-                }).encode("utf-8")).hexdigest()
-                if stored_hash != recomputed:
-                    return {"ok": False, "records": count,
-                            "broken_at_seq": count, "reason": "hash mismatch"}
-                if record.get("prev") != prev:
-                    return {"ok": False, "records": count,
-                            "broken_at_seq": count, "reason": "broken chain link"}
-                prev = stored_hash
-        return {"ok": True, "records": count, "last_hash": prev}
+        return verify_chain(self.path, self._seq, self._last_hash)
 
     def read_records(self) -> list[dict]:
         if not self.path.exists():

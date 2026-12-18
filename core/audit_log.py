@@ -1,28 +1,28 @@
 """Append-only, tamper-evident engagement audit log.
 
 Every decision and action in an engagement is written to a JSONL file as a
-record chained to the previous record via SHA-256. Any modification to a prior
-record breaks the hash chain and is detectable by `AuditLog.verify()`.
+record chained to the previous record via SHA-256. `AuditLog.verify()`
+checks the sequence, record hashes and links.
 
 Schema per line (one JSON object per line):
 
     {"seq": 1, "ts": "...", "event": "...", "data": {...},
      "prev": "<sha256 of previous record>", "hash": "<sha256 of this record>"}
 
-The `hash` covers the canonical serialization of everything before it in the
-record (seq, ts, event, data, prev), so reordering, deletion, or editing any
-field is caught by verification.
+The hash covers the canonical serialization of every other field. A live
+writer can detect replacement of its previous history. Detecting a valid
+prefix after a restart requires an independently trusted last hash.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import threading
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
+from core.ledger_integrity import ZERO_HASH, digest, verify_chain
 from core.persistence import file_lock
 from core.redaction import sanitize as _sanitize
 from core.redaction import truncate as _truncate
@@ -30,10 +30,6 @@ from core.redaction import truncate as _truncate
 
 class AuditLogError(Exception):
     pass
-
-
-def _canonical(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str)
 
 
 class AuditLog:
@@ -44,7 +40,7 @@ class AuditLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._seq = 0
-        self._last_hash = _ZERO_HASH
+        self._last_hash = ZERO_HASH
         self._file = None
 
         with file_lock(self.path.with_suffix(self.path.suffix + ".lock")):
@@ -55,13 +51,15 @@ class AuditLog:
                         raise AuditLogError(
                             f"existing audit log is corrupted at seq {state.get('broken_at_seq')}"
                         )
-                self._load_tail()
+                    self._seq, self._last_hash = state["records"], state["last_hash"]
+                else:
+                    self._load_tail()
             self._tail_signature = self._signature()
 
     def _signature(self):
         try:
             stat = self.path.stat()
-            return stat.st_ino, stat.st_size, stat.st_mtime_ns
+            return stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
         except FileNotFoundError:
             return None
 
@@ -77,7 +75,7 @@ class AuditLog:
                     last = json.loads(line)
         if last:
             self._seq = int(last.get("seq", 0))
-            self._last_hash = last.get("hash", _ZERO_HASH)
+            self._last_hash = last.get("hash", ZERO_HASH)
 
     def open(self) -> "AuditLog":
         if self._file is None or self._file.closed:
@@ -107,7 +105,7 @@ class AuditLog:
                 if (not integrity["ok"] or not self.path.exists()
                         or integrity["records"] < self._seq):
                     raise AuditLogError("Audit log changed or was corrupted before append")
-                self._load_tail()
+                self._seq, self._last_hash = integrity["records"], integrity["last_hash"]
                 if self._file and not self._file.closed:
                     self._file.close()
             self.open()
@@ -115,7 +113,7 @@ class AuditLog:
             payload = {
                 "seq": sequence,
                 "ts": _now(),
-                "event": event,
+                "event": _sanitize(event),
                 # Redact at the final persistence boundary so typed events,
                 # generic events and future callers receive the same OPSEC
                 # treatment. The sanitized representation is what the hash
@@ -123,14 +121,11 @@ class AuditLog:
                 "data": _sanitize(data or {}),
                 "prev": self._last_hash,
             }
-            h = hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
+            h = digest(payload)
             payload["hash"] = h
             line = json.dumps(payload, sort_keys=True)
-            try:
-                self._file.write(line + "\n")
-                self._file.flush()
-            finally:
-                pass
+            self._file.write(line + "\n")
+            self._file.flush()
             self._last_hash = h
             self._seq = sequence
             self._tail_signature = self._signature()
@@ -139,47 +134,7 @@ class AuditLog:
     # ── verification ──────────────────────────────────────────────
 
     def verify(self) -> dict:
-        """Replay the chain and report integrity."""
-        if not self.path.exists():
-            return {"ok": True, "records": 0}
-        prev = _ZERO_HASH
-        count = 0
-        with self.path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                count += 1
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    return {"ok": False, "records": count, "broken_at_seq": count,
-                            "reason": "invalid JSON"}
-                if not isinstance(record, dict):
-                    return {"ok": False, "records": count, "broken_at_seq": count,
-                            "reason": "invalid record"}
-                stored_hash = record.get("hash")
-                if type(record.get("seq")) is not int or record.get("seq") != count:
-                    return {"ok": False, "records": count, "broken_at_seq": count,
-                            "reason": "non-contiguous sequence"}
-                stored_prev = record.get("prev")
-                recomputed = hashlib.sha256(
-                    _canonical({
-                        "seq": record.get("seq"),
-                        "ts": record.get("ts"),
-                        "event": record.get("event"),
-                        "data": record.get("data", {}),
-                        "prev": record.get("prev"),
-                    }).encode("utf-8")
-                ).hexdigest()
-                if stored_hash != recomputed:
-                    return {"ok": False, "records": count, "broken_at_seq": count,
-                            "reason": "hash mismatch"}
-                if stored_prev != prev:
-                    return {"ok": False, "records": count, "broken_at_seq": count,
-                            "reason": "broken chain link"}
-                prev = stored_hash
-        return {"ok": True, "records": count, "last_hash": prev}
+        return verify_chain(self.path, self._seq, self._last_hash)
 
     def read_records(self) -> list[dict]:
         if not self.path.exists():
@@ -237,9 +192,6 @@ class AuditLog:
     def operation(self, op: dict) -> int:
         """Typed event for a terminal operation result (see core/results.py)."""
         return self.record("operation.result", op)
-
-
-_ZERO_HASH = "0" * 64
 
 
 def _now() -> str:
