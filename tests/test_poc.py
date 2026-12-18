@@ -109,3 +109,34 @@ def test_unverified_findings_get_no_poc():
     paths = write_report_bundle(state, "example.test")
     index = json.loads((Path(paths["pocs"]) / "index.json").read_text())
     assert index["count"] == 0
+
+
+def test_poc_artifacts_use_atomic_writes(monkeypatch, tmp_path):
+    import core.poc as poc
+    from state.manager import StateManager
+
+    state = StateManager(str(tmp_path))
+    state.add_finding("Proven: test", "HIGH", "CONFIRMED", "Test", "d",
+                      evidence=["x"], verified=True,
+                      verification={"url": "https://example.com/?q=1",
+                                    "method": "marker"})
+    calls = []
+    real_text = poc.atomic_text
+    real_json = poc.atomic_json
+
+    def spy_text(path, text):
+        calls.append(("text", Path(path).name))
+        return real_text(path, text)
+
+    def spy_json(path, data):
+        calls.append(("json", Path(path).name))
+        return real_json(path, data)
+
+    monkeypatch.setattr(poc, "atomic_text", spy_text)
+    monkeypatch.setattr(poc, "atomic_json", spy_json)
+    result = poc.write_pocs(state, "example.com",
+                            {"findings": state.findings["findings"]}, tmp_path)
+    assert result["count"] == 1
+    assert any(kind == "text" and name.endswith(".md") for kind, name in calls)
+    assert any(kind == "text" and name.endswith(".sh") for kind, name in calls)
+    assert any(kind == "json" and name == "index.json" for kind, name in calls)

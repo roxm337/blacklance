@@ -39,6 +39,22 @@ def atomic_json(path: Path, data: dict) -> None:
             os.unlink(name)
 
 
+def atomic_text(path: Path, text: str) -> None:
+    """Replace a text file using a private, uniquely named, flushed temp file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(str(text))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
 @contextmanager
 def file_lock(path: Path, *, blocking: bool = True):
     """Serialize cooperating processes. The lock file is permanent, not a lease."""

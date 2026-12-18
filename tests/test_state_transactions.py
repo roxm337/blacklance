@@ -10,7 +10,7 @@ import pytest
 
 from core.reporting import write_report_bundle
 from state.manager import StateManager, StateConflictError
-from core.persistence import atomic_json
+from core.persistence import atomic_json, atomic_text
 from core.audit_log import AuditLog
 
 
@@ -275,3 +275,21 @@ def test_prune_orphan_evidence_keeps_snapshot_and_in_memory_proof(tmp_path):
     result = stale.prune_orphan_evidence(min_age_seconds=0)
     assert result["orphans"] == []
     assert committed.exists() and unsaved.exists()
+
+
+def test_atomic_text_preserves_old_bytes_and_removes_temporary(tmp_path, monkeypatch):
+    path = tmp_path / "report.md"
+    atomic_text(path, "old report")
+    assert path.read_text() == "old report"
+    real_replace = os.replace
+
+    def fail(src, dst):
+        if Path(dst) == path:
+            raise OSError("injected replace failure")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("core.persistence.os.replace", fail)
+    with pytest.raises(OSError):
+        atomic_text(path, "new report")
+    assert path.read_text() == "old report"
+    assert not list(tmp_path.glob("*.tmp"))

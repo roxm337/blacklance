@@ -14,7 +14,7 @@ from core.history import (annotate, annotate_assets, coverage_retests,
                           load as load_history, regression,
                           save as save_history)
 from core.poc import write_pocs
-from core.persistence import atomic_json, file_lock
+from core.persistence import atomic_json, atomic_text, file_lock
 from core.scoring import score_label
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
@@ -226,8 +226,8 @@ def _write_report_bundle(state: Any, target: str) -> dict:
         retested=coverage["assets"])
     bundle["findings"] = annotated
     bundle["metadata"]["observation_id"] = observation_id
-    paths["report"].write_text(render_markdown(bundle))
-    paths["executive_summary"].write_text(render_executive_summary(bundle))
+    atomic_text(paths["report"], render_markdown(bundle))
+    atomic_text(paths["executive_summary"], render_executive_summary(bundle))
     atomic_json(paths["summary"], bundle)
     findings_payload = dict(state.findings)
     findings_payload["findings"] = list(bundle.get("findings") or [])

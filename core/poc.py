@@ -17,6 +17,7 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.persistence import atomic_json, atomic_text
 from core.redaction import sensitive_key
 from core.validators import inject_param, redact_for_log
 
@@ -234,9 +235,9 @@ def write_pocs(state, target: str, bundle: dict, output_dir: Path) -> dict:
         if not spec.url:
             continue
         stem = _slug(str(finding.get("id") or "finding"))
-        (root / f"{stem}.sh").write_text(render_shell(finding, spec))
-        (root / f"{stem}.py").write_text(render_python(finding, spec))
-        (root / f"{stem}.md").write_text(render_markdown(finding, spec))
+        atomic_text(root / f"{stem}.sh", render_shell(finding, spec))
+        atomic_text(root / f"{stem}.py", render_python(finding, spec))
+        atomic_text(root / f"{stem}.md", render_markdown(finding, spec))
         manifest.append({
             "id": finding.get("id"),
             "title": finding.get("title"),
@@ -245,9 +246,8 @@ def write_pocs(state, target: str, bundle: dict, output_dir: Path) -> dict:
             "method": spec.method,
             "files": [f"{stem}.sh", f"{stem}.py", f"{stem}.md"],
         })
-    (root / "index.json").write_text(json.dumps(
-        {"target": target, "count": len(manifest), "pocs": manifest},
-        indent=2, default=str))
+    atomic_json(root / "index.json",
+                {"target": target, "count": len(manifest), "pocs": manifest})
     return {"dir": str(root), "count": len(manifest)}
 
 
