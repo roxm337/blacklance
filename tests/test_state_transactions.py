@@ -2,6 +2,8 @@
 
 import json
 import multiprocessing
+import os
+import time
 from pathlib import Path
 
 import pytest
@@ -232,3 +234,44 @@ def test_failed_snapshot_write_keeps_uncommitted_evidence_for_retry(tmp_path, mo
     restored = StateManager(str(tmp_path))
     assert len(restored.evidence["items"]) == 1
     assert restored.verify_evidence("EVIDENCE-0001")["ok"]
+
+
+def test_prune_orphan_evidence_removes_only_old_unindexed_files(tmp_path):
+    state = StateManager(str(tmp_path))
+    state.add_evidence("m", "json", "indexed", {"proof": True})
+    state.save()
+    indexed = tmp_path / state.evidence["items"][0]["path"]
+    orphan = state.evidence_dir / "EVIDENCE-9999-orphan.json"
+    orphan.write_text("{}")
+    recent = state.evidence_dir / "EVIDENCE-9998-recent.json"
+    recent.write_text("{}")
+    old = time.time() - 7200
+    os.utime(orphan, (old, old))
+
+    dry = state.prune_orphan_evidence(min_age_seconds=3600, dry_run=True)
+    assert str(orphan.relative_to(tmp_path)) in dry["orphans"]
+    assert str(recent.relative_to(tmp_path)) in dry["skipped_recent"]
+    assert dry["removed"] == []
+    assert orphan.exists() and recent.exists() and indexed.exists()
+
+    result = state.prune_orphan_evidence(min_age_seconds=3600)
+    assert result["removed"] == [str(orphan.relative_to(tmp_path))]
+    assert not orphan.exists()
+    assert recent.exists() and indexed.exists()
+    assert state.prune_orphan_evidence(min_age_seconds=3600)["orphans"] == []
+
+
+def test_prune_orphan_evidence_keeps_snapshot_and_in_memory_proof(tmp_path):
+    first, stale = StateManager(str(tmp_path)), StateManager(str(tmp_path))
+    first.add_evidence("m", "json", "committed", {"proof": 1})
+    first.save()
+    stale.add_evidence("m", "json", "unsaved", {"proof": 2})
+    committed = tmp_path / first.evidence["items"][0]["path"]
+    unsaved = tmp_path / stale.evidence["items"][0]["path"]
+    old = time.time() - 7200
+    os.utime(committed, (old, old))
+    os.utime(unsaved, (old, old))
+
+    result = stale.prune_orphan_evidence(min_age_seconds=0)
+    assert result["orphans"] == []
+    assert committed.exists() and unsaved.exists()

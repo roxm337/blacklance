@@ -3,6 +3,7 @@
 import json
 import hashlib
 import logging
+import time
 import uuid
 from pathlib import Path
 from datetime import datetime, timezone
@@ -748,6 +749,73 @@ class StateManager:
         return {"ok": actual == item["sha256"], "sha256": actual}
 
     # ── Persistence ───────────────────────────────────────────────
+
+    def prune_orphan_evidence(self, *, min_age_seconds: float = 3600.0,
+                              dry_run: bool = False) -> dict:
+        """Sweep unindexed evidence files older than the age threshold.
+
+        Covers files left by a process that wrote evidence and exited without
+        a save. Referenced files come from both the committed snapshot and this
+        manager's in-memory state, so an active/unsaved writer's proof is not
+        touched. Only direct ``EVIDENCE-*.json`` files under ``evidence/`` are
+        candidates; the state lock serializes the scan against commits.
+        """
+        try:
+            age = max(0.0, float(min_age_seconds))
+        except (TypeError, ValueError):
+            age = 3600.0
+        cutoff = time.time() - age
+        with file_lock(self.lock_file):
+            committed = self._load_snapshot() or {}
+            referenced: set[Path] = set()
+            for source in (
+                    (committed.get("evidence") or {}).get("items") or [],
+                    self.evidence.get("items") or []):
+                for item in source:
+                    if not isinstance(item, dict) or not item.get("path"):
+                        continue
+                    try:
+                        referenced.add(
+                            (self.output_dir / item["path"]).resolve())
+                    except OSError:
+                        continue
+            scanned = 0
+            orphans: list[str] = []
+            removed: list[str] = []
+            skipped_recent: list[str] = []
+            for path in sorted(self.evidence_dir.glob("EVIDENCE-*.json")):
+                if not path.is_file():
+                    continue
+                scanned += 1
+                if path.resolve() in referenced:
+                    continue
+                try:
+                    mtime = path.stat().st_mtime
+                except OSError:
+                    continue
+                rel = str(path.relative_to(self.output_dir))
+                if mtime > cutoff:
+                    skipped_recent.append(rel)
+                    continue
+                orphans.append(rel)
+                if not dry_run:
+                    try:
+                        path.unlink()
+                        removed.append(rel)
+                    except FileNotFoundError:
+                        removed.append(rel)
+                    except OSError as exc:
+                        logger.warning(
+                            "Could not remove orphan evidence %s: %s",
+                            path, exc)
+            return {
+                "scanned": scanned,
+                "referenced": len(referenced),
+                "orphans": orphans,
+                "removed": removed,
+                "skipped_recent": skipped_recent,
+                "dry_run": bool(dry_run),
+            }
 
     def _discard_uncommitted_evidence(self) -> None:
         """Remove proof files written by a save that was rejected as stale."""
