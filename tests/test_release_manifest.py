@@ -80,3 +80,60 @@ def test_write_manifest_emits_json_and_markdown(tmp_path):
     assert "# License Inventory" in markdown
     assert "## Owner Review Queue" in markdown
     assert "AGPL-3.0" in markdown
+
+
+def test_scanner_and_template_versions_are_pinned_in_sbom():
+    from tools.external import DOCKER_TOOLS
+
+    versions = rm.load_tool_versions(ROOT)
+    assert set(versions["tools"]) == set(DOCKER_TOOLS)
+    assert all(str(v).strip() and v != "unpinned"
+               for v in versions["tools"].values())
+    components = {c["name"]: c for c in rm.tool_components(ROOT)}
+    assert all(c["version"] != "unpinned" for c in components.values())
+    assert components["nuclei"]["version"] == "v3.11.1"
+    assert components["schemathesis"]["version"] == "4.36.3"
+    assert components["dnsreaper"]["version"] == "2.0.3"
+    assert components["mobsf"]["version"].startswith("sha256:")
+    templates = {c["name"]: c for c in rm.template_components(ROOT)}
+    assert templates["nuclei-templates"]["version"] == "v10.5.4"
+    assert templates["nuclei-templates"]["type"] == "data"
+    assert templates["gf-patterns"]["version"] == (
+        "f686f06ae647726578920084c894100d702496cc")
+    manifest = rm.build_manifest(ROOT)
+    assert manifest["provenance"]["templates"]["nuclei-templates"] == "v10.5.4"
+    names = {c["name"] for c in manifest["sbom"]["components"]}
+    assert {"nuclei-templates", "gf-patterns"} <= names
+
+
+def test_dockerfile_pins_match_manifest_and_have_no_floating_installs():
+    versions = rm.load_tool_versions(ROOT)
+    dockerfile = (ROOT / "docker" / "Dockerfile.tools").read_text()
+    mobsf_source = (ROOT / "tools" / "mobsf.py").read_text()
+    for marker, _description in rm.FLOATING_MARKERS:
+        assert marker not in dockerfile, f"floating install marker: {marker}"
+    for tool, version in versions["tools"].items():
+        assert version in dockerfile or version in mobsf_source, (
+            f"{tool} version {version!r} not present in Dockerfile")
+    for name, version in versions["templates"].items():
+        assert version in dockerfile, f"{name} pin missing from Dockerfile"
+
+
+def test_check_release_flags_dynamic_pins_and_missing_versions(tmp_path):
+    (tmp_path / "docker").mkdir()
+    (tmp_path / "VERSION").write_text("1.2.3")
+    (tmp_path / "docker" / "tool_versions.json").write_text(json.dumps({
+        "tools": {"nuclei": "unpinned"}, "templates": {}}))
+    (tmp_path / "docker" / "Dockerfile.tools").write_text(
+        PINNED + "RUN go install example.com/tool@latest\n")
+    monkeypatch_git = lambda *args: ""
+    original = rm._git
+    rm._git = monkeypatch_git
+    try:
+        problems = rm.check_release(tmp_path)
+    finally:
+        rm._git = original
+    assert any("@latest" in p for p in problems), problems
+    assert any("no pinned version for nuclei" in p for p in problems), problems
+    assert any("no pinned version for schemathesis" in p for p in problems), problems
+    assert any("templates are missing/unpinned" in p for p in problems), problems

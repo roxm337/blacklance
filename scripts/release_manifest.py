@@ -7,7 +7,9 @@ Python environment:
   * license_inventory.json / .md — license counts and owner-review queue
 
 Never touches the network. `--check` fails on malformed VERSION, a version
-that conflicts with an exact git tag, or an unpinned Dockerfile base image.
+that conflicts with an exact git tag, an unpinned Dockerfile base image, a
+floating scanner install (`@latest`, `releases/latest`) or a tool/template
+missing from `docker/tool_versions.json`.
 """
 
 from __future__ import annotations
@@ -62,6 +64,22 @@ TOOL_LICENSES = {
 
 REVIEW_LICENSES = {"AGPL-3.0", "GPL-2.0", "GPL-3.0", "LGPL-2.1", "UNKNOWN"}
 
+TOOL_VERSION_FILE = Path("docker") / "tool_versions.json"
+FLOATING_MARKERS = (
+    ("@latest", "unpinned Go module (@latest)"),
+    ("releases/latest", "floating GitHub release lookup (releases/latest)"),
+    ("nuclei -update-templates", "unpinned nuclei template update"),
+)
+
+
+def load_tool_versions(root: Path = ROOT) -> dict:
+    path = Path(root) / TOOL_VERSION_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
 
 def _sha256(path: Path) -> str:
     try:
@@ -111,11 +129,40 @@ def check_release(root: Path = ROOT) -> list[str]:
             problems.append(f"VERSION {version} != git tag {tag}")
     dockerfile = Path(root) / "docker" / "Dockerfile.tools"
     if dockerfile.exists():
-        for item in docker_base_images(dockerfile.read_text()):
+        docker_text = dockerfile.read_text()
+        for item in docker_base_images(docker_text):
             if not item["pinned"]:
                 problems.append(
                     f"Dockerfile.tools:{item['line']} base image not pinned by "
                     f"digest: {item['image']}")
+        for marker, description in FLOATING_MARKERS:
+            if marker in docker_text:
+                problems.append(
+                    f"Dockerfile.tools uses {description} ({marker})")
+    versions = load_tool_versions(root)
+    if (Path(root) / TOOL_VERSION_FILE).exists() or versions:
+        if not versions:
+            problems.append(f"{TOOL_VERSION_FILE} is not valid JSON")
+        else:
+            try:
+                from tools.external import DOCKER_TOOLS
+            except Exception:
+                DOCKER_TOOLS = frozenset()
+            tool_map = versions.get("tools")
+            if not isinstance(tool_map, dict):
+                problems.append(f"{TOOL_VERSION_FILE} missing tools map")
+                tool_map = {}
+            for tool in sorted(DOCKER_TOOLS):
+                version = str(tool_map.get(tool, "") or "").strip()
+                if not version or version == "unpinned":
+                    problems.append(
+                        f"{TOOL_VERSION_FILE} has no pinned version for {tool}")
+            templates = versions.get("templates")
+            if not isinstance(templates, dict) or not templates or any(
+                    not str(v or "").strip() or str(v) == "unpinned"
+                    for v in templates.values()):
+                problems.append(
+                    f"{TOOL_VERSION_FILE} templates are missing/unpinned")
     return problems
 
 
@@ -151,18 +198,21 @@ def python_components() -> list[dict]:
     return sorted(components, key=lambda item: item["name"].lower())
 
 
-def tool_components() -> list[dict]:
+def tool_components(root: Path = ROOT) -> list[dict]:
     try:
         from tools.external import DOCKER_TOOLS
     except Exception:
         DOCKER_TOOLS = frozenset()
+    pinned = load_tool_versions(root)
+    tool_versions = pinned.get("tools") if isinstance(
+        pinned.get("tools"), dict) else {}
     components = []
     for tool in sorted(DOCKER_TOOLS):
         license_name = TOOL_LICENSES.get(tool, "UNKNOWN")
         components.append({
             "type": "application",
             "name": tool,
-            "version": "unpinned",
+            "version": str(tool_versions.get(tool) or "unpinned"),
             "licenses": [{"license": {"name": license_name}}],
             "properties": [
                 {"name": "osint:tool_kind", "value": "scanner"},
@@ -172,10 +222,11 @@ def tool_components() -> list[dict]:
             ],
         })
     # Always include the REST-only MobSF image even though it has no binary.
+    mobsf_image = str(pinned.get("mobsf_image") or "").strip()
     components.append({
         "type": "application",
         "name": "mobsf",
-        "version": "image",
+        "version": mobsf_image.split("@")[-1] if mobsf_image else "unpinned",
         "licenses": [{"license": {"name": TOOL_LICENSES["mobsf"]}}],
         "properties": [
             {"name": "osint:tool_kind", "value": "rest_image"},
@@ -183,6 +234,24 @@ def tool_components() -> list[dict]:
         ],
     })
     return sorted(components, key=lambda item: item["name"].lower())
+
+
+def template_components(root: Path = ROOT) -> list[dict]:
+    pinned = load_tool_versions(root)
+    templates = pinned.get("templates")
+    if not isinstance(templates, dict):
+        return []
+    components = []
+    for name, version in sorted(templates.items()):
+        components.append({
+            "type": "data",
+            "name": str(name),
+            "version": str(version),
+            "properties": [
+                {"name": "osint:tool_kind", "value": "template"},
+            ],
+        })
+    return components
 
 
 def license_inventory(python_parts: list[dict],
@@ -219,7 +288,8 @@ def build_manifest(root: Path = ROOT) -> dict:
     docker_text = dockerfile.read_text() if dockerfile.exists() else ""
     base_images = docker_base_images(docker_text)
     python_parts = python_components()
-    tool_parts = tool_components()
+    tool_parts = tool_components(root)
+    template_parts = template_components(root)
     commit = _git("rev-parse", "HEAD")
     branch = _git("rev-parse", "--abbrev-ref", "HEAD")
     dirty = bool(_git("status", "--porcelain"))
@@ -237,6 +307,8 @@ def build_manifest(root: Path = ROOT) -> dict:
         "docker_base_pinned": bool(base_images) and all(
             item["pinned"] for item in base_images),
         "tools": [part["name"] for part in tool_parts],
+        "templates": {part["name"]: part["version"]
+                      for part in template_parts},
         "check_problems": check_release(root),
     }
     sbom = {
@@ -256,7 +328,7 @@ def build_manifest(root: Path = ROOT) -> dict:
                 {"name": "osint:version", "value": version},
             ],
         },
-        "components": python_parts + tool_parts,
+        "components": python_parts + tool_parts + template_parts,
     }
     licenses = license_inventory(python_parts, tool_parts)
     return {"provenance": provenance, "sbom": sbom,

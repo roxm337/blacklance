@@ -22,39 +22,39 @@ RUN mkdir -p /go-bin
 # One tool per layer with retries: the Go proxy flakes (EOF resets on
 # big trees like nuclei/naabu), and a single chained RUN would throw
 # away 10+ minutes of compiled tools on each transient failure.
-RUN for i in 1 2 3; do if go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/projectdiscovery/httpx/cmd/httpx@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/projectdiscovery/naabu/v2/cmd/naabu@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/projectdiscovery/katana/cmd/katana@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/ffuf/ffuf/v2@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/projectdiscovery/subfinder/v2/cmd/subfinder@v2.17.0; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/projectdiscovery/httpx/cmd/httpx@v1.13.1; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/projectdiscovery/naabu/v2/cmd/naabu@v2.8.0; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/projectdiscovery/katana/cmd/katana@v1.9.0; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/ffuf/ffuf/v2@v2.3.0; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
 # dalfox v2 retired: v3 is a Rust rewrite (no go install). The release
 # binary lands in the runtime stage below.
-RUN for i in 1 2 3; do if go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/lc/gau/v2/cmd/gau@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/hakluke/hakrawler@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/OJ/gobuster/v3@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/owasp-amass/amass/v4/...@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/tomnomnom/assetfinder@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/tomnomnom/waybackurls@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/tomnomnom/anew@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/tomnomnom/qsreplace@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/tomnomnom/gf@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/PentestPad/subzy@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/projectdiscovery/dnsx/cmd/dnsx@v1.3.1; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/lc/gau/v2/cmd/gau@v2.2.4; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/hakluke/hakrawler@v0.0.0-20260805040537-52a16fe61bd1; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/OJ/gobuster/v3@v3.8.2; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/owasp-amass/amass/v4/...@v4.2.0; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/tomnomnom/assetfinder@v0.1.1; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/tomnomnom/waybackurls@v0.1.0; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/tomnomnom/anew@v0.1.1; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/tomnomnom/qsreplace@v0.0.3; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/tomnomnom/gf@v0.0.0-20200618134122-dcd4c361f9f5; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/PentestPad/subzy@v1.2.1; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
 # Tier-1 hunt upgrades (2026-10 research): jsluice extracts URLs/words
 # from JS bundles (feeds endpoint discovery); Gxss filters reflection
 # candidates so dalfox only fires on live params. jsluice needs cgo
 # (tree-sitter) while the rest of the stage builds static.
 RUN apt-get update && apt-get install -y --no-install-recommends gcc && rm -rf /var/lib/apt/lists/*
-RUN for i in 1 2 3; do if CGO_ENABLED=1 go install github.com/BishopFox/jsluice/cmd/jsluice@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/KathanP19/Gxss@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
-RUN for i in 1 2 3; do if go install github.com/sensepost/gowitness@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if CGO_ENABLED=1 go install github.com/BishopFox/jsluice/cmd/jsluice@v0.0.0-20240110145140-0ddfab153e06; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/KathanP19/Gxss@v0.0.0-20240804155857-8ee938bf4ead; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/sensepost/gowitness@v0.0.0-20261011045312-601c84367aaf; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
 # interactsh-client: OOB callback sessions against the public server
 # (Option A — no self-hosted infra). The framework multiplexes one
 # session per scan and kills it on exit; see PublicInteractshClient.
-RUN for i in 1 2 3; do if go install github.com/projectdiscovery/interactsh/cmd/interactsh-client@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/projectdiscovery/interactsh/cmd/interactsh-client@v1.4.1; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
 # grpcurl (BSD-3): gRPC server reflection + method enumeration.
-RUN for i in 1 2 3; do if go install github.com/fullstorydev/grpcurl/cmd/grpcurl@latest; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
+RUN for i in 1 2 3; do if go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.4; then break; fi; if [ $i = 3 ]; then exit 1; fi; sleep 20; done
 
 # ── Runtime ───────────────────────────────────────────────────────
 FROM ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
@@ -70,8 +70,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # gowitness comes from Chrome-for-Testing below.)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl wget git jq unzip \
-    nmap masscan \
-    dnsutils whois openssl openssh-client \
+    'nmap=7.94+git20230807.3be01efb1+dfsg-3build2' \
+    'masscan=2:1.3.2+ds1-1' \
+    'dnsutils=1:9.18.39-0ubuntu0.24.04.9' 'whois=5.5.22' \
+    openssl openssh-client \
     perl libwww-perl libxml-simple-perl libxml-writer-perl \
     ruby ruby-dev build-essential \
     python3 python3-pip python3-venv \
@@ -101,27 +103,37 @@ RUN VER=$(curl -s https://googlechromelabs.github.io/chrome-for-testing/last-kno
 COPY --from=gobuilder /go-bin/ /usr/local/bin/
 
 # gf patterns (the binary alone matches nothing).
-RUN git clone --depth 1 https://github.com/1ndianl33t/Gf-Patterns /tmp/gf \
+RUN git init /tmp/gf \
+ && git -C /tmp/gf remote add origin https://github.com/1ndianl33t/Gf-Patterns \
+ && git -C /tmp/gf fetch --depth 1 origin f686f06ae647726578920084c894100d702496cc \
+ && git -C /tmp/gf checkout --detach FETCH_HEAD \
  && mkdir -p /root/.gf && cp /tmp/gf/*.json /root/.gf/ 2>/dev/null; rm -rf /tmp/gf
 
-# trufflehog (official install script).
-RUN curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh | sh -s -- -b /usr/local/bin
+# trufflehog pinned release binary (no floating install script).
+RUN case "$TARGETARCH" in arm64) THARCH="arm64" ;; *) THARCH="amd64" ;; esac \
+ && wget -q -O /tmp/trufflehog.tar.gz \
+    "https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.2/trufflehog_3.100.2_linux_${THARCH}.tar.gz" \
+ && tar -xzf /tmp/trufflehog.tar.gz -C /usr/local/bin trufflehog \
+ && rm /tmp/trufflehog.tar.gz \
+ && trufflehog --version 2>&1 | head -n 1
 
-# Nuclei templates (frozen at build; refresh with `nuclei -update-templates`
-# in a derived layer or a mounted home when fresher intel matters).
-RUN nuclei -update-templates -silent 2>/dev/null; true
+# Nuclei templates pinned to a release tag (no floating -update-templates).
+RUN git clone --depth 1 --branch v10.5.4 \
+    https://github.com/projectdiscovery/nuclei-templates /root/nuclei-templates
 
 # Python toolchain (theHarvester is source-only: the PyPI name is a
 # stub. uro dedups/filters URL lists for the recon pipeline).
 RUN pip install --no-cache-dir --break-system-packages \
     --ignore-installed blinker \
-    sqlmap arjun maigret holehe droopescan uro clairvoyance \
- && git clone --depth 1 https://github.com/laramies/theHarvester /opt/theharvester \
+    sqlmap==1.10.12 arjun==2.2.7 maigret==0.6.7 holehe==1.61 \
+    droopescan==1.45.1 uro==1.0.2 clairvoyance==2.5.5 \
+    schemathesis==4.36.3 \
+ && git clone --depth 1 --branch 4.9.2 https://github.com/laramies/theHarvester /opt/theharvester \
  && python3.14 -m venv /opt/venv-harvester \
  && /opt/venv-harvester/bin/pip install --no-cache-dir /opt/theharvester \
  && ln -s /opt/venv-harvester/bin/theHarvester /usr/local/bin/theHarvester \
  && test -x /usr/local/bin/theHarvester \
- && git clone --depth 1 https://github.com/Tuhinshubhra/CMSeeK /opt/cmseek \
+ && git clone --depth 1 --branch v1.1.3 https://github.com/Tuhinshubhra/CMSeeK /opt/cmseek \
  && printf '#!/bin/sh\nexec python3 /opt/cmseek/cmseek.py "$@"\n' > /usr/local/bin/cmseek \
  && chmod +x /usr/local/bin/cmseek \
  && test -x /usr/local/bin/cmseek
@@ -130,9 +142,15 @@ RUN pip install --no-cache-dir --break-system-packages \
 # OpenRedireX (devanshbatham, MIT) reads URLs on stdin and swaps a keyword
 # (-k, default FUZZ) for redirect payloads; it ships its own payload list.
 # It is Python, not Go — the s0md3v/theblackturtle Go import paths 404.
-RUN git clone --depth 1 https://github.com/s0md3v/Corsy /opt/corsy \
- && git clone --depth 1 https://github.com/defparam/smuggler /opt/smuggler \
- && git clone --depth 1 https://github.com/devanshbatham/OpenRedireX /opt/openredirex \
+RUN git clone --depth 1 --branch 1.0-rc https://github.com/s0md3v/Corsy /opt/corsy \
+ && git init /opt/smuggler \
+ && git -C /opt/smuggler remote add origin https://github.com/defparam/smuggler \
+ && git -C /opt/smuggler fetch --depth 1 origin 2be871e6151ce85167a277fab21c74c851d8b20b \
+ && git -C /opt/smuggler checkout --detach FETCH_HEAD \
+ && git init /opt/openredirex \
+ && git -C /opt/openredirex remote add origin https://github.com/devanshbatham/OpenRedireX \
+ && git -C /opt/openredirex fetch --depth 1 origin 383aea012eed8f3dce2b285d6df73fe5512fde03 \
+ && git -C /opt/openredirex checkout --detach FETCH_HEAD \
  && if ! python3 -c "import aiohttp" 2>/dev/null; then pip install --no-cache-dir --break-system-packages aiohttp; fi \
  && if ! python3 -c "import tqdm" 2>/dev/null; then pip install --no-cache-dir --break-system-packages tqdm; fi \
  && printf '#!/bin/sh\nexec python3 /opt/corsy/corsy.py "$@"\n' > /usr/local/bin/corsy \
@@ -145,29 +163,29 @@ RUN git clone --depth 1 https://github.com/s0md3v/Corsy /opt/corsy \
 # A package, not a script (paramspider/main.py + setup.py console entry,
 # not on PyPI) — install it; -d domain, -s streams URLs to stdout, and
 # results/<domain>.txt lands in the container cwd (/work, i.e. the repo).
-RUN git clone --depth 1 https://github.com/devanshbatham/ParamSpider /opt/paramspider \
+RUN git clone --depth 1 --branch v1.0.1 https://github.com/devanshbatham/ParamSpider /opt/paramspider \
  && pip install --no-cache-dir --break-system-packages /opt/paramspider \
  && command -v paramspider >/dev/null \
  && paramspider --help >/dev/null 2>&1
 
 # Ruby toolchain: wpscan is gemified, WhatWeb ships as a git checkout.
-RUN gem install --no-document wpscan \
- && git clone --depth 1 https://github.com/urbanadventurer/WhatWeb /opt/whatweb \
+RUN gem install --no-document wpscan -v 4.2.1 \
+ && git clone --depth 1 --branch v0.6.4 https://github.com/urbanadventurer/WhatWeb /opt/whatweb \
  && printf '#!/bin/sh\nexec ruby /opt/whatweb/whatweb "$@"\n' > /usr/local/bin/whatweb \
  && chmod +x /usr/local/bin/whatweb
 
 # Perl scanners from canonical upstreams (DefectDojo/nikto and
 # rezasp/joomscan are dead forks that 404/redirect).
-RUN git clone --depth 1 https://github.com/sullo/nikto /opt/nikto \
+RUN git clone --depth 1 --branch 2.6.1 https://github.com/sullo/nikto /opt/nikto \
  && ln -s /opt/nikto/program/nikto.pl /usr/local/bin/nikto \
- && git clone --depth 1 https://github.com/OWASP/joomscan /opt/joomscan \
+ && git clone --depth 1 --branch 0.0.7 https://github.com/OWASP/joomscan /opt/joomscan \
  && ln -s /opt/joomscan/joomscan.pl /usr/local/bin/joomscan
 
 # exploitdb: sparse checkout of the search script + CSV indexes only.
 # Canonical host is GitLab now (the GitHub repo is archived to a lone
 # README). The full tree carries every exploit file; search needs just
 # these three paths, each verified present or the build fails.
-RUN git clone --depth 1 --filter=blob:none --sparse \
+RUN git clone --depth 1 --branch 2026-12-17 --filter=blob:none --sparse \
     https://gitlab.com/exploit-database/exploitdb /opt/exploitdb \
  && git -C /opt/exploitdb sparse-checkout set --skip-checks searchsploit \
     files_exploits.csv files_shellcodes.csv \
@@ -175,14 +193,17 @@ RUN git clone --depth 1 --filter=blob:none --sparse \
  && ln -s /opt/exploitdb/searchsploit /usr/local/bin/searchsploit
 
 # testssl.sh.
-RUN git clone --depth 1 https://github.com/drwetter/testssl.sh /opt/testssl \
+RUN git init /opt/testssl \
+ && git -C /opt/testssl remote add origin https://github.com/drwetter/testssl.sh \
+ && git -C /opt/testssl fetch --depth 1 origin f14f6610b86fa76735ec935a9b9d165e1eec51ee \
+ && git -C /opt/testssl checkout --detach FETCH_HEAD \
  && ln -s /opt/testssl/testssl.sh /usr/local/bin/testssl.sh
 
 
 # gitleaks (release binary; complements trufflehog with different
 # rulesets and a filesystem mode the secret-validation flow consumes).
 RUN case "$TARGETARCH" in arm64) GLARCH="arm64" ;; *) GLARCH="x64" ;; esac \
- && GL=$(curl -s https://api.github.com/repos/gitleaks/gitleaks/releases/latest | jq -r .tag_name) \
+ && GL="v8.30.1" \
  && wget -q -O /tmp/gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/${GL}/gitleaks_${GL#v}_linux_${GLARCH}.tar.gz" \
  && tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks && rm /tmp/gitleaks.tar.gz \
  && gitleaks version 2>&1 | head -n 1
@@ -192,13 +213,14 @@ RUN case "$TARGETARCH" in \
     arm64) FERARCH="aarch64" ;; \
     *) FERARCH="x86_64" ;; \
   esac \
- && wget -q -O /tmp/ferox.tar.gz "https://github.com/epi052/feroxbuster/releases/latest/download/${FERARCH}-linux-feroxbuster.tar.gz" \
- && tar -xzf /tmp/ferox.tar.gz -C /usr/local/bin feroxbuster 2>/dev/null; rm -f /tmp/ferox.tar.gz; true
+ && wget -q -O /tmp/ferox.zip "https://github.com/epi052/feroxbuster/releases/download/v2.14.0/${FERARCH}-linux-feroxbuster.zip" \
+ && unzip -oq /tmp/ferox.zip -d /usr/local/bin feroxbuster && rm -f /tmp/ferox.zip \
+ && feroxbuster --version 2>&1 | head -n 1
 
 # smugglex (hahwul, MIT): HTTP/1.1 + real-H2/h2c smuggling candidate
 # scanner. Release archive holds a single `smugglex` binary under a
 # versioned directory; -k skips TLS verification on scan targets.
-RUN SX=$(curl -s https://api.github.com/repos/hahwul/smugglex/releases/latest | jq -r .tag_name) \
+RUN SX="v0.4.0" \
  && case "$TARGETARCH" in arm64) SXARCH="aarch64" ;; *) SXARCH="x86_64" ;; esac \
  && wget -q -O /tmp/smugglex.tar.gz "https://github.com/hahwul/smugglex/releases/download/${SX}/smugglex-${SX}-linux-${SXARCH}.tar.gz" \
  && tar -xzf /tmp/smugglex.tar.gz -C /tmp \
@@ -210,7 +232,7 @@ RUN SX=$(curl -s https://api.github.com/repos/hahwul/smugglex/releases/latest | 
 # 50+ takeover signatures with file/list intake. Own venv because its
 # pinned deps (boto3/azure/google-cloud) would collide with the system
 # python packages; results are candidate-only, dns_takeover re-checks.
-RUN git clone --depth 1 https://github.com/punk-security/dnsReaper /opt/dnsreaper \
+RUN git clone --depth 1 --branch 2.0.3 https://github.com/punk-security/dnsReaper /opt/dnsreaper \
  && python3 -m venv /opt/venv-dnsreaper \
  && /opt/venv-dnsreaper/bin/pip install --no-cache-dir -r /opt/dnsreaper/requirements.txt \
  && printf '#!/bin/sh\nexec /opt/venv-dnsreaper/bin/python /opt/dnsreaper/main.py "$@"\n' > /usr/local/bin/dnsreaper \
@@ -219,7 +241,7 @@ RUN git clone --depth 1 https://github.com/punk-security/dnsReaper /opt/dnsreape
 
 # trivy (aquasecurity, Apache-2.0) — supplied repo/image/lockfile/SBOM
 # vulnerability scanning; release binary per arch.
-RUN TR=$(curl -s https://api.github.com/repos/aquasecurity/trivy/releases/latest | jq -r .tag_name) \
+RUN TR="v0.77.0" \
  && case "$TARGETARCH" in arm64) TRARCH="ARM64" ;; *) TRARCH="64bit" ;; esac \
  && wget -q -O /tmp/trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/${TR}/trivy_${TR#v}_Linux-${TRARCH}.tar.gz" \
  && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy && rm /tmp/trivy.tar.gz \
@@ -228,24 +250,27 @@ RUN TR=$(curl -s https://api.github.com/repos/aquasecurity/trivy/releases/latest
 # prowler + checkov — supplied cloud-credential posture and IaC scanning.
 # Separate venvs so their cloud SDK dependency trees do not collide.
 RUN python3 -m venv /opt/venv-prowler \
- && /opt/venv-prowler/bin/pip install --no-cache-dir prowler \
+ && /opt/venv-prowler/bin/pip install --no-cache-dir prowler==5.55.0 \
  && ln -s /opt/venv-prowler/bin/prowler /usr/local/bin/prowler \
  && test -x /usr/local/bin/prowler \
  && python3 -m venv /opt/venv-checkov \
- && /opt/venv-checkov/bin/pip install --no-cache-dir checkov \
+ && /opt/venv-checkov/bin/pip install --no-cache-dir checkov==3.4.15 \
  && ln -s /opt/venv-checkov/bin/checkov /usr/local/bin/checkov \
  && test -x /usr/local/bin/checkov
 
 # phpggc (ambionics, Apache-2.0) — OFFLINE PHP gadget-chain payload
 # generation only; never fired anywhere by the framework itself.
-RUN git clone --depth 1 https://github.com/ambionics/phpggc /opt/phpggc \
+RUN git init /opt/phpggc \
+ && git -C /opt/phpggc remote add origin https://github.com/ambionics/phpggc \
+ && git -C /opt/phpggc fetch --depth 1 origin f8aebde3a1abb88b02042fd12a71b4c61d6cfe2c \
+ && git -C /opt/phpggc checkout --detach FETCH_HEAD \
  && printf '#!/bin/sh\nexec php /opt/phpggc/phpggc "$@"\n' > /usr/local/bin/phpggc \
  && chmod +x /usr/local/bin/phpggc \
  && phpggc -l >/dev/null 2>&1
 
 # ysoserial.net (pwntester) — OFFLINE .NET payload generation via mono.
 # The release zip expands to Release/ysoserial.exe; wrapper is `ysoserial`.
-RUN YSO=$(curl -s https://api.github.com/repos/pwntester/ysoserial.net/releases/latest | jq -r '.assets[0].browser_download_url') \
+RUN YSO="https://github.com/pwntester/ysoserial.net/releases/download/v1.36/ysoserial-1dba9c4416ba6e79b6b262b758fa75e2ee9008e9.zip" \
  && wget -q -O /tmp/ysoserial.zip "$YSO" \
  && unzip -q /tmp/ysoserial.zip -d /opt/ysoserial && rm /tmp/ysoserial.zip \
  && test -f /opt/ysoserial/Release/ysoserial.exe \
@@ -256,7 +281,7 @@ RUN YSO=$(curl -s https://api.github.com/repos/pwntester/ysoserial.net/releases/
 # generator for cache poisoning/deception; cache_audit re-proves its hits.
 # Release archive names the binary `wcvs`. Latest tag has no leading v, but
 # strip one defensively when building the asset name.
-RUN WV=$(curl -s https://api.github.com/repos/Hackmanit/Web-Cache-Vulnerability-Scanner/releases/latest | jq -r .tag_name) \
+RUN WV="2.0.0" \
  && case "$TARGETARCH" in arm64) WVARCH="arm64" ;; *) WVARCH="amd64" ;; esac \
  && wget -q -O /tmp/wcvs.tar.gz "https://github.com/Hackmanit/Web-Cache-Vulnerability-Scanner/releases/download/${WV}/web-cache-vulnerability-scanner_${WV#v}_linux_${WVARCH}.tar.gz" \
  && tar -xzf /tmp/wcvs.tar.gz -C /usr/local/bin wcvs && rm /tmp/wcvs.tar.gz \
@@ -266,7 +291,7 @@ RUN WV=$(curl -s https://api.github.com/repos/Hackmanit/Web-Cache-Vulnerability-
 # corroborates against. (GraphQLer was dropped: nothing in the framework
 # imports or shells to it, and it dragged in an ML stack — litellm,
 # matplotlib, numpy and friends, ~450MB — for zero coverage.)
-RUN git clone --depth 1 https://github.com/dolevf/graphql-cop /opt/graphql-cop \
+RUN git clone --depth 1 --branch 1.9 https://github.com/dolevf/graphql-cop /opt/graphql-cop \
  && pip install --no-cache-dir --break-system-packages \
     --ignore-installed blinker -r /opt/graphql-cop/requirements.txt \
  && printf '#!/bin/sh\nexec python3 /opt/graphql-cop/graphql-cop.py "$@"\n' > /usr/local/bin/graphql-cop \
@@ -275,7 +300,7 @@ RUN git clone --depth 1 https://github.com/dolevf/graphql-cop /opt/graphql-cop \
 # Go httpx restore: pip dependencies ship a Python console script also
 # named `httpx`, which overwrites the ProjectDiscovery binary installed
 # earlier. Re-install Go httpx last so the scanner wins the PATH.
-RUN HX=$(curl -s https://api.github.com/repos/projectdiscovery/httpx/releases/latest | jq -r .tag_name) \
+RUN HX="v1.13.1" \
   && case "$TARGETARCH" in arm64) HXARCH="arm64" ;; *) HXARCH="amd64" ;; esac \
   && wget -q -O /tmp/httpx.zip "https://github.com/projectdiscovery/httpx/releases/download/${HX}/httpx_${HX#v}_linux_${HXARCH}.zip" \
   && unzip -o -q /tmp/httpx.zip -d /usr/local/bin httpx && rm /tmp/httpx.zip \
@@ -285,7 +310,7 @@ RUN HX=$(curl -s https://api.github.com/repos/projectdiscovery/httpx/releases/la
 # to the latest release at build. Legacy `url/file/pipe` aliases still
 # work, but flags changed: `-f jsonl` (not `--format json`) for
 # line-delimited output, no `--skip-bav`, exit 1 means findings.
-RUN DL=$(curl -s https://api.github.com/repos/hahwul/dalfox/releases/latest | jq -r .tag_name) \
+RUN DL="v3.3.0" \
   && case "$TARGETARCH" in arm64) DLARCH="aarch64" ;; *) DLARCH="x86_64" ;; esac \
   && mkdir -p /tmp/dlx \
   && wget -q -O /tmp/dlx/dalfox.tar.gz "https://github.com/hahwul/dalfox/releases/download/${DL}/dalfox-${DL}-linux-${DLARCH}-musl.tar.gz" \
@@ -307,7 +332,7 @@ RUN case "$TARGETARCH" in arm64) KRARCH="arm64" ;; *) KRARCH="amd64" ;; esac \
 # cannot uninstall it. SAST over downloaded JS bundles with repo-local
 # rules (rules/semgrep/, offline deterministic — no registry, no metrics).
 RUN python3 -m venv /opt/venv-semgrep \
-  && /opt/venv-semgrep/bin/pip install --no-cache-dir semgrep \
+  && /opt/venv-semgrep/bin/pip install --no-cache-dir semgrep==1.190.0 \
   && ln -s /opt/venv-semgrep/bin/semgrep /usr/local/bin/semgrep \
   && test -x /usr/local/bin/semgrep \
   && semgrep --version 2>&1 | head -n 1
@@ -362,8 +387,8 @@ RUN for bin in nmap naabu nuclei ffuf httpx subfinder amass dnsx gau katana \
     feroxbuster droopescan cmseek maigret holehe theHarvester \
     subzy assetfinder waybackurls anew qsreplace gf chromium \
     jsluice Gxss uro gitleaks graphql-cop interactsh-client \
-    kr semgrep wcvs clairvoyance grpcurl dnsreaper phpggc ysoserial \
-    prowler trivy checkov \
+    kr semgrep schemathesis wcvs clairvoyance grpcurl dnsreaper phpggc \
+    ysoserial prowler trivy checkov \
     dig whois curl openssl; do \
     command -v "$bin" >/dev/null || echo "WARN: $bin not on PATH"; done; true
 
