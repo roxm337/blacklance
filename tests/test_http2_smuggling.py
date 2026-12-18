@@ -66,3 +66,34 @@ def test_no_alpn_means_no_finding(monkeypatch):
     monkeypatch.setattr(module, "_h2_probe", no_h2)
     assert asyncio.run(module._h2_desync("https://acme.test/")) is False
     assert module.state.findings["findings"] == []
+
+
+def test_h2_probe_accounts_two_requests(monkeypatch):
+    import core.http_smuggle as smuggle_mod
+
+    class FakeSock:
+        def __init__(self):
+            self.sent = b""
+
+        def sendall(self, data):
+            self.sent += data
+
+        def recv(self, size):
+            return b""
+
+        def settimeout(self, timeout):
+            pass
+
+        def close(self):
+            pass
+
+    module = _module()
+    sock = FakeSock()
+    seen = []
+    monkeypatch.setattr(module, "_connection",
+                        lambda url, timeout=15, alpn=None: (sock, "acme.test"))
+    monkeypatch.setattr(smuggle_mod, "account_raw_socket",
+                        lambda n=1: seen.append(n))
+    proven, note = module._h2_probe("https://acme.test/", "h2_cl")
+    assert proven is False
+    assert seen == [2]

@@ -25,6 +25,19 @@ from typing import Callable, Optional
 from urllib.parse import urlparse
 
 
+def account_raw_socket(requests: int = 1) -> None:
+    """Attribute a raw-socket request batch to budget + wire ledger.
+
+    Lazy import keeps this core primitive usable standalone (unit tests,
+    direct callers) while giving the same accounting as pooled HTTP paths.
+    """
+    try:
+        from tools.wrappers import consume_raw_socket_budget
+        consume_raw_socket_budget(requests)
+    except Exception:
+        pass
+
+
 def connection(url: str, timeout: int = 15, alpn=None):
     """One raw connection, plain or TLS.
 
@@ -195,6 +208,7 @@ async def probe_ambiguity(url: str, timeout: int = 12) -> tuple:
         except OSError as exc:
             return False, f"connect failed: {exc}"
         try:
+            account_raw_socket(1)
             body = (f"POST {urlparse(url).path or '/'} HTTP/1.1\r\n"
                     f"Host: {host}\r\n"
                     "Content-Type: application/x-www-form-urlencoded\r\n"
@@ -233,6 +247,7 @@ async def h2c_supported(url: str, timeout: int = 10) -> tuple:
         except OSError as exc:
             return False, f"connect failed: {exc}"
         try:
+            account_raw_socket(1)
             sock.sendall(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
                          b"\x00\x00\x00\x04\x00\x00\x00\x00\x00")
             header = b""
@@ -287,6 +302,7 @@ async def desync_probe(
             prefix = smuggle_prefix(mode, host, path, marker, variant)
             normal = (f"GET {path} HTTP/1.1\r\nHost: {host}\r\n"
                       "Connection: close\r\n\r\n")
+            account_raw_socket(2)
             sock.sendall(prefix.encode() + normal.encode())
             first = read(sock, timeout=12)
             second = read(sock, timeout=12)

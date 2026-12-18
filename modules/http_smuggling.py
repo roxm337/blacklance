@@ -444,6 +444,7 @@ class HTTPSmuggling(BaseModule):
                      3: {"status": 0, "body": ""}}
         ended = set()
         try:
+            http_smuggle.account_raw_socket(2)
             conn.initiate_connection()
             sock.sendall(conn.data_to_send())
             headers = [

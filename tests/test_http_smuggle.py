@@ -200,3 +200,40 @@ def test_h2c_probe_reports_a_silent_peer(monkeypatch):
                         lambda url, timeout=10: (sock, "t.test"))
     assert asyncio.run(http_smuggle.h2c_supported("http://t.test/")) == (
         False, "no frame header")
+
+
+def test_probe_ambiguity_accounts_one_request(monkeypatch):
+    sock = FakeSocket([b"HTTP/1.1 400 Bad Request\r\n\r\n"])
+    seen = []
+    monkeypatch.setattr(http_smuggle, "connection",
+                        lambda url, timeout=12: (sock, "t.test"))
+    monkeypatch.setattr(http_smuggle, "account_raw_socket",
+                        lambda n=1: seen.append(n))
+    ambiguous, note = asyncio.run(
+        http_smuggle.probe_ambiguity("http://t.test/"))
+    assert ambiguous is False and "400" in note
+    assert seen == [1]
+
+
+def test_h2c_supported_accounts_one_request(monkeypatch):
+    sock = FakeSocket([b"\x00\x00\x00\x04\x00\x00\x00\x00\x00"])
+    seen = []
+    monkeypatch.setattr(http_smuggle, "connection",
+                        lambda url, timeout=10: (sock, "t.test"))
+    monkeypatch.setattr(http_smuggle, "account_raw_socket",
+                        lambda n=1: seen.append(n))
+    supported, _note = asyncio.run(
+        http_smuggle.h2c_supported("http://t.test/"))
+    assert supported is True
+    assert seen == [1]
+
+
+def test_desync_probe_accounts_two_requests(monkeypatch):
+    seen = []
+    monkeypatch.setattr(http_smuggle.secrets, "token_hex",
+                        lambda n: "deadbeef")
+    monkeypatch.setattr(http_smuggle, "account_raw_socket",
+                        lambda n=1: seen.append(n))
+    outcome, _sock = _probe([(200, "ok"), (200, "hopefully404-deadbeef")])
+    assert outcome[0] is True
+    assert seen == [2]

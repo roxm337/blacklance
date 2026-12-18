@@ -297,6 +297,25 @@ def consume_http_budget(requests: int = 1) -> None:
     note_wire({"transport": "single_packet", "requests": count})
 
 
+def consume_raw_socket_budget(requests: int = 1) -> None:
+    """Charge a direct raw-socket probe (desync/H2/h2c oracle) as HTTP.
+
+    These probes don't pass through the pooled engine, so without this the
+    wire ledger and request budget undercount them. The request observer is
+    called once per request so module request totals include them too.
+    """
+    count = max(1, int(requests or 1))
+    for _ in range(count):
+        _consume_http_budget()
+    note_wire({"transport": "raw_socket", "requests": count})
+    if _request_observer is not None:
+        for _ in range(count):
+            try:
+                _request_observer()
+            except Exception:
+                pass
+
+
 def session_cookies(identity: Optional[str] = None) -> dict:
     """Cookies currently held for an identity's jar, as name -> value.
 

@@ -167,3 +167,37 @@ def test_reopen_continues_sequence(tmp_path):
     op.finish(Outcome.COMPLETED, ResultKind.OBSERVATION)
     assert second.verify()["ok"] is True
     assert second.verify()["records"] == 4
+
+
+def test_raw_socket_accounting_charges_budget_observer_and_ledger(ledger):
+    from core import http_smuggle
+    from tools import wrappers
+
+    class FakeBudget:
+        def __init__(self):
+            self.requests = 0
+
+        def consume_request(self):
+            self.requests += 1
+
+    budget = FakeBudget()
+    observed = []
+    configure_wire_recorder(ledger.note_accounting)
+    wrappers.configure_http_budget(budget)
+    wrappers.configure_request_observer(lambda: observed.append(1))
+    try:
+        op = ledger.start({"kind": "module", "id": "http_smuggling"},
+                          transport="raw_socket")
+        token = set_op_context(op)
+        try:
+            http_smuggle.account_raw_socket(2)
+        finally:
+            reset_op_context(token)
+        row = op.finish(Outcome.COMPLETED, ResultKind.OBSERVATION)
+        assert row["accounting"]["requests"] == 2
+        assert budget.requests == 2
+        assert len(observed) == 2
+    finally:
+        configure_wire_recorder(None)
+        wrappers.configure_http_budget(None)
+        wrappers.configure_request_observer(None)
