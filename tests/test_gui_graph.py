@@ -164,6 +164,17 @@ def test_to_gravis_graph_uses_gjgf_shape():
     assert graph["graph"]["edges"][0]["source"] == "domain:example.com"
 
 
+def test_graph_document_embeds_the_viewport_for_initial_draw_and_redraw():
+    graph = {"nodes": [{"key": "studio:1", "type": "studio", "value": "Editorial"}], "edges": []}
+    html = render_gravis_html(graph, show_labels=True)
+
+    assert "Editorial" in html
+    assert ".viewport-controls" in html.partition("</head>")[0]
+    assert html.count("function installViewport()") == 1
+    assert "ui.composites.graph.createGraph();\ninstallViewport();" in html
+    assert 'nodeLabelTextDataSource = "label"' in html
+
+
 def test_gravis_html_guards_isolated_hover_sets():
     html = (
         "const adjacentNodes = state.shownData.adjacency.map.get(node),\n"

@@ -1,4 +1,5 @@
 include config.example.yaml
 recursive-include rules/semgrep *.yaml
 recursive-include knowledge *.yaml
-include gui/theme.qss
+include gui/theme.qss gui/graph_canvas.css gui/graph_canvas.js
+include gui/icons/*.svg

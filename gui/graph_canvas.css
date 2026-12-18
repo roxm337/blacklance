@@ -1,0 +1,176 @@
+/* Gravis gives each document a generated ID prefix. Match only the stable suffix. */
+:root {
+    color-scheme: dark;
+    font: 13px system-ui, sans-serif;
+    color: #dae6f3;
+    background: #0b121c;
+    --surface: #121e2c;
+    --border: #304257;
+    --mint: #75e0cc;
+    --canvas: #0b121c;
+}
+html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+}
+[id$="-main-div"], [id$="-left-div"], [id$="-left-inner-div"],
+[id$="-graph-div"], [id$="-graph-div"] > svg {
+    height: 100% !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    resize: none !important;
+}
+[id$="-graph-div"] {
+    background:
+        radial-gradient(circle, #253547 0.75px, transparent 1px) 0 0 / 24px 24px,
+        radial-gradient(ellipse at 48% 45%, #102032, var(--canvas) 80%) !important;
+}
+[id$="-graph-div"] > svg {
+    display: block;
+    width: 100%;
+    cursor: grab;
+}
+[id$="-graph-div"] > svg:active { cursor: grabbing; }
+rect[id$="-background"] { fill: transparent; }
+[id$="-node-group"] circle {
+    cursor: pointer;
+    stroke-linejoin: round;
+}
+[id$="-node-group"] circle:hover {
+    filter: drop-shadow(0 0 6px #a5e6ff99);
+}
+[id$="-edge-group"] path[stroke="#94a3b8"] { stroke-dasharray: 5 5; }
+[id$="-edge-group"] path[stroke="#fbbf24"] { stroke-dasharray: 2 5; }
+[id$="-node-label-group"] text, [id$="-edge-label-group"] text {
+    font-family: system-ui, sans-serif;
+    font-weight: 550;
+    fill: #e2edf9 !important;
+    paint-order: stroke fill;
+    stroke: var(--canvas) !important;
+    stroke-linejoin: round;
+    stroke-width: 4px !important;
+}
+[id$="-tooltip-div"], [id$="-details-div"], [id$="-right-inner-div"] {
+    color: #d8e4f1 !important;
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 10px !important;
+    font: 13px/1.55 system-ui, sans-serif !important;
+    scrollbar-color: #435671 transparent;
+    scrollbar-width: thin;
+    overflow-wrap: anywhere;
+}
+[id$="-tooltip-div"] {
+    max-width: min(300px, 65vw) !important;
+    max-height: 45vh;
+    overflow: hidden;
+    padding: 10px 14px !important;
+    box-shadow: 0 6px 20px #0005 !important;
+    pointer-events: none;
+}
+[id$="-details-div"] {
+    position: absolute;
+    z-index: 10;
+    top: 54px;
+    left: 12px;
+    width: min(310px, calc(100vw - 44px));
+    height: auto !important;
+    max-height: calc(100vh - 130px);
+    resize: none !important;
+    box-shadow: 0 8px 24px #0004 !important;
+}
+[id$="-details-head"] { display: none; }
+[id$="-details-body"] {
+    font: inherit !important;
+    padding: 14px !important;
+}
+[id$="-details-body"]:empty::after {
+    content: "Select a node or relation to see its details.";
+    color: #aebed0;
+}
+[id$="-details-body"] h3 { margin: 7px 0; color: var(--mint); }
+[id$="-details-body"] p { margin: 6px 0; }
+[id$="-details-body"] pre { white-space: pre-wrap; font-size: 12px; }
+[id$="-details-body"] code, [id$="-tooltip-div"] code { color: #a4b9d2; }
+[id$="-right-inner-div"] {
+    box-sizing: border-box !important;
+    padding: 8px !important;
+}
+[id$="-right-inner-div"] * {
+    font-family: system-ui, sans-serif !important;
+    color: #bed0e3 !important;
+    font-size: 12px !important;
+    accent-color: var(--mint);
+}
+[class$="-menu-item-head"] {
+    background: #1b2a3a !important;
+    border: 1px solid var(--border) !important;
+    box-shadow: none !important;
+    padding: 8px !important;
+    font-weight: 600;
+}
+[class$="-menu-subitem-head"] { margin-top: 10px; }
+[id$="-right-inner-div"] button, [id$="-right-inner-div"] select {
+    background: #0b141e !important;
+    border: 1px solid #374c60 !important;
+}
+[id$="-progress-container"] {
+    background: var(--surface) !important;
+    font: 13px system-ui !important;
+    color: #b5c9dc;
+}
+[id$="-progress-container"] > div:last-child > div { background: var(--mint) !important; }
+
+[id$="-menu-toggle-button"], [id$="-details-toggle-button"], .viewport-controls {
+    position: absolute;
+    z-index: 12;
+    background: #142130f5 !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 8px !important;
+    box-shadow: 0 3px 12px #0003 !important;
+}
+[id$="-details-toggle-button"], [id$="-menu-toggle-button"] {
+    top: 12px !important;
+    bottom: auto !important;
+    padding: 8px 12px !important;
+    font-size: 0 !important;
+}
+[id$="-details-toggle-button"] { left: 12px !important; }
+[id$="-menu-toggle-button"] { right: 12px !important; }
+[id$="-details-toggle-button"]::after, [id$="-menu-toggle-button"]::after {
+    content: attr(aria-label);
+    font: 550 12px system-ui, sans-serif;
+    color: #d8e7f5;
+}
+[id$="-graph-div"] [aria-expanded="true"]::after { color: var(--mint); }
+.viewport-controls {
+    display: flex;
+    align-items: center;
+    right: 14px;
+    bottom: 14px;
+    padding: 2px;
+}
+.viewport-controls button {
+    background: transparent;
+    color: #e1ebf6;
+    height: 30px;
+    min-width: 32px;
+    border: none;
+    border-radius: 5px;
+    font: 18px system-ui;
+    cursor: pointer;
+}
+.viewport-controls output {
+    min-width: 54px;
+    text-align: center;
+    font: 550 12px system-ui;
+    font-variant-numeric: tabular-nums;
+    color: #bfd0e1;
+}
+.viewport-controls button:hover, [id$="-graph-div"] [role="button"]:hover {
+    background: #253d51 !important;
+}
+:focus-visible { outline: 2px solid var(--mint); outline-offset: 1px; }

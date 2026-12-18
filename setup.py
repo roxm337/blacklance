@@ -50,7 +50,7 @@ setup(
     ],
     packages=find_packages(exclude=("tests", "tests.*")),
     cmdclass={"build_py": BuildWithResources},
-    package_data={"gui": ["theme.qss"], "knowledge": ["*.yaml"]},
+    package_data={"gui": ["theme.qss", "graph_canvas.css", "graph_canvas.js", "icons/*.svg"], "knowledge": ["*.yaml"]},
     py_modules=["orchestrator"],
     install_requires=[
         "pyyaml>=6.0",

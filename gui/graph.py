@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from html import escape
 from math import cos, pi, sin
+from pathlib import Path
 
 
 AGGREGATE_TYPES = {"subdomain", "webapp", "bucket", "dns_record", "social_media"}
@@ -463,8 +464,9 @@ def to_gravis_graph(display_graph: dict, show_labels: bool = False,
             "nodes": nodes,
             "edges": edges,
             "metadata": {
-                "background_color": "#0b111a",
-                "node_label_size": 11,
+                "background_color": "#0a0f14",
+                "node_label_size": 13,
+                "arrow_color": "#89b8c1",
                 "edge_label_size": 8,
                 "edge_opacity": 0.55,
             },
@@ -530,34 +532,40 @@ def _render_gravis_document(graph: dict, height: int) -> str:
         graph,
         graph_height=height,
         details_height=160,
-        show_details=True,
-        show_menu=True,
+        show_details=False,
+        show_menu=False,
         show_node_label=True,
+        node_label_data_source="label",
+        show_node_label_border=False,
         show_edge_label=False,
         node_hover_tooltip=True,
         edge_hover_tooltip=True,
         node_drag_fix=True,
         node_hover_neighborhood=True,
         use_collision_force=True,
-        collision_force_radius=30.0,
+        collision_force_radius=42.0,
         collision_force_strength=0.8,
-        links_force_distance=64.0,
+        links_force_distance=104.0,
         links_force_strength=0.72,
         many_body_force_strength=-180.0,
         use_x_positioning_force=True,
-        x_positioning_force_strength=0.08,
+        x_positioning_force_strength=0.045,
         use_y_positioning_force=True,
-        y_positioning_force_strength=0.08,
+        y_positioning_force_strength=0.24,
         zoom_factor=0.72,
     )
     html = fig.to_html_standalone()
     html = _patch_gravis_isolated_node_hover(html)
-    html = _patch_gravis_dark_theme(html)
-    return html.replace(
-        "</body>",
-        "<style>body{margin:0;background:#0a0f14;color:#d8e2ea;"
-        "font-family:Arial,sans-serif;}</style></body>",
-    )
+    # Gravis 0.1.0 owns the D3 state in a closure. Install the display
+    # controls there after every redraw, including the built-in reset.
+    hook = "ui.composites.graph.createGraph();"
+    before, app, after = html.rpartition("const app = {")
+    if not app or hook not in after or "</head>" not in before:
+        raise RuntimeError("Incompatible Gravis document template")
+    script = Path(__file__).with_name("graph_canvas.js").read_text(encoding="utf-8")
+    css = Path(__file__).with_name("graph_canvas.css").read_text(encoding="utf-8")
+    html = (before + script + "\n" + app + after).replace(hook, hook + "\ninstallViewport();")
+    return html.replace("</head>", f"<style>{css}</style></head>", 1)
 
 
 def _patch_gravis_isolated_node_hover(html: str) -> str:
@@ -573,42 +581,6 @@ def _patch_gravis_isolated_node_hover(html: str) -> str:
         "const adjacentNodes = state.shownData.adjacency.map.get(node) || new Set(),\n"
         "                    incidentEdges = state.shownData.incidence.map.get(node) || new Set();",
     )
-
-
-def _patch_gravis_dark_theme(html: str) -> str:
-    """Re-skin Gravis' light default to match the console's dark shell."""
-    dark_theme = """
-<style>
-body {
-    background: #0a0f14 !important;
-    color: #d8e2ea !important;
-}
-svg {
-    background: #0c1218 !important;
-}
-svg text {
-    fill: #d8e2ea !important;
-}
-button, select, input, summary, details, label, div, span {
-    color: #d8e2ea;
-}
-button, select, input {
-    background: #18232d !important;
-    border: 1px solid #32404d !important;
-    border-radius: 8px !important;
-}
-aside, pre {
-    background: #111820 !important;
-    color: #d8e2ea !important;
-}
-details {
-    background: #111820 !important;
-    border: 1px solid #25313c !important;
-    border-radius: 10px !important;
-}
-</style>
-"""
-    return html.replace("</head>", f"{dark_theme}</head>")
 
 
 def _type_color(asset_type: str) -> str:
@@ -663,7 +635,7 @@ def _node_hover(node: dict) -> str:
         f"<b>{escape(str(node.get('type', 'asset')))}</b>",
         escape(str(node.get("value", ""))),
         f"<code>{escape(str(node.get('key', '')))}</code>",
-        f"confidence: {escape(str(node.get('confidence', '')))}",
+        f"confidence: {escape(str(node.get('confidence') or 'Unspecified'))}",
     ]
     if attrs.get("count"):
         rows.append(f"count: {escape(str(attrs['count']))}")
@@ -679,7 +651,7 @@ def _node_click(node: dict) -> str:
     rows = [
         f"<h3>{escape(str(node.get('value', node.get('key', ''))))}</h3>",
         f"<p><b>Type:</b> {escape(str(node.get('type', 'asset')))}</p>",
-        f"<p><b>Confidence:</b> {escape(str(node.get('confidence', '')))}</p>",
+        f"<p><b>Confidence:</b> {escape(str(node.get('confidence') or 'Unspecified'))}</p>",
     ]
     if sources:
         rows.append(f"<p><b>Sources:</b> {escape(sources)}</p>")

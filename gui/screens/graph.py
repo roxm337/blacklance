@@ -4,7 +4,123 @@ Mixin for gui.app.MainWindow; see that class for composition.
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QPointF, QSignalBlocker
+from PySide6.QtGui import QPainter, QPen
+
+from gui.workspace import workspace_icon
 from gui._shared import *  # noqa: F401,F403
+
+
+def _count(value: int, singular: str, plural: str = "") -> str:
+    unit = singular if value == 1 else plural or singular + "s"
+    return f"{value:,} {unit}"
+
+
+class GraphPlaceholder(QWidget):
+    """A neutral illustration for empty and unavailable graph views."""
+
+    def __init__(self):
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setSpacing(8)
+        layout.addStretch()
+        layout.addSpacing(100)
+        self.title = QLabel()
+        self.title.setObjectName("graphEmptyTitle")
+        self.caption = QLabel()
+        self.caption.setObjectName("graphEmptyCaption")
+        self.caption.setWordWrap(True)
+        for label in (self.title, self.caption):
+            label.setAlignment(Qt.AlignCenter)
+            label.setTextFormat(Qt.PlainText)
+            layout.addWidget(label)
+        layout.addStretch()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.fillRect(self.rect(), QColor("#0b121c"))
+        painter.setPen(QPen(QColor("#203044"), 1.5, Qt.SolidLine, Qt.RoundCap))
+        for x in range(12, self.width(), 24):
+            for y in range(12, self.height(), 24):
+                painter.drawPoint(x, y)
+        painter.translate(self.width() / 2, self.title.y() - 56)
+        points = [
+            (0, 0, 12, "#67dfcc"), (-48, -22, 7, "#8bbaff"),
+            (-37, 23, 5, "#aca3fb"), (35, -30, 5, "#ffc275"),
+            (52, 14, 8, "#8bbaff"), (10, 30, 4, "#67dfcc"),
+        ]
+        painter.setPen(QPen(QColor("#3c6170"), 1.5))
+        for a, b in ((0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (1, 2), (3, 4)):
+            painter.drawLine(QPointF(*points[a][:2]), QPointF(*points[b][:2]))
+        for x, y, radius, color in points:
+            painter.setPen(QPen(QColor(color), 1.5))
+            painter.setBrush(QColor("#102636"))
+            painter.drawEllipse(QPointF(x, y), radius, radius)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(color))
+            painter.drawEllipse(QPointF(x, y), radius * .48, radius * .48)
+        painter.end()
+
+
+class GraphCanvas(QStackedWidget):
+    """Create a browser only when a desktop actually displays graph data."""
+
+    def __init__(self):
+        super().__init__()
+        self._browser = None
+        self._content = None
+        self._layers = None
+        self.placeholder = GraphPlaceholder()
+        self.addWidget(self.placeholder)
+        self.show_empty("No graph loaded", "Select a saved assessment to view its graph.")
+
+    def show_empty(self, title, caption):
+        self._content = None
+        self.placeholder.title.setText(title)
+        self.placeholder.caption.setText(caption)
+        self.setCurrentWidget(self.placeholder)
+        if self._browser is not None:
+            self._browser.setHtml("")
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._display_pending()
+
+    def setHtml(self, html, base_url=QUrl()):
+        if QApplication.platformName() in {"offscreen", "minimal"}:
+            self.show_empty("Graph available", "Interactive graphs require a desktop display.")
+            return
+        self._content = (html, base_url)
+        if self.isVisible():
+            self._display_pending()
+
+    def _display_pending(self):
+        if self._content is None:
+            return
+        if self._browser is None:
+            self._browser = QWebEngineView()
+            self._browser.page().setBackgroundColor(QColor("#0b121c"))
+            self._browser.loadFinished.connect(self._sync_layers)
+            self.addWidget(self._browser)
+        self.setCurrentWidget(self._browser)
+        self._browser.setHtml(*self._content)
+        self._content = None
+
+    def fit(self):
+        if self._browser is not None and self.currentWidget() is self._browser:
+            self._browser.page().runJavaScript("window.graphViewport?.fit()")
+
+    def set_layers(self, labels: bool, relations: bool):
+        self._layers = {"labels": labels, "relations": relations}
+        self._sync_layers()
+
+    def _sync_layers(self):
+        if self._layers is not None and self.currentWidget() is self._browser:
+            # Gravis initializes the SVG after the document's load event.
+            self._browser.page().runJavaScript(
+                f"window.graphLayers = {json.dumps(self._layers)}; window.graphViewport?.syncLayers()"
+            )
 
 
 class GraphScreenMixin:
@@ -16,7 +132,8 @@ class GraphScreenMixin:
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         tabs = QTabWidget()
-        tabs.setObjectName("screenTabs")
+        tabs.setObjectName("graphTabs")
+        self.graph_tabs = tabs
         tabs.setDocumentMode(True)
         tabs.tabBar().setUsesScrollButtons(True)
         tabs.tabBar().setDrawBase(False)
@@ -24,67 +141,88 @@ class GraphScreenMixin:
         graph_widget = QWidget()
         graph_layout = QVBoxLayout(graph_widget)
         graph_layout.setContentsMargins(0, 0, 0, 0)
-        graph_layout.setSpacing(8)
-        graph_toolbar = QFrame()
-        graph_toolbar.setObjectName("graphToolbar")
-        graph_header = QGridLayout(graph_toolbar)
-        graph_header.setContentsMargins(12, 9, 12, 9)
-        graph_header.setHorizontalSpacing(8)
-        graph_header.setVerticalSpacing(7)
+        graph_layout.setSpacing(0)
+        header = QHBoxLayout()
+        header.setContentsMargins(12, 10, 12, 10)
+        header.setSpacing(8)
+        self.graph_search = QLineEdit()
+        self.graph_search.setObjectName("graphSearch")
+        self.graph_search.setPlaceholderText("Search entities, sources or attributes")
+        self.graph_search.setAccessibleName("Search graph")
+        self.graph_search.setClearButtonEnabled(True)
+        self.graph_search.addAction(workspace_icon("search"), QLineEdit.LeadingPosition)
+        header.addWidget(self.graph_search, 1)
+        self.graph_filters_button = QPushButton("Filters")
+        self.graph_filters_button.setIcon(workspace_icon("filters"))
+        self.graph_brief_button = QPushButton("Brief")
+        for button in (self.graph_filters_button, self.graph_brief_button):
+            button.setObjectName("graphToggle")
+            button.setCheckable(True)
+            header.addWidget(button)
+        self.graph_brief_button.setIcon(workspace_icon("sidebar"))
+        self.graph_brief_button.setToolTip("Show or hide the analyst brief")
+        self.fit_graph_button = QPushButton("Fit view")
+        self.fit_graph_button.setIcon(workspace_icon("fit"))
+        self.fit_graph_button.setToolTip("Center the graph and fit it to the canvas")
+        self.fit_graph_button.setEnabled(False)
+        header.addWidget(self.fit_graph_button)
+        graph_layout.addLayout(header)
+
+        self.graph_filters = QWidget()
+        filters = QHBoxLayout(self.graph_filters)
+        filters.setContentsMargins(12, 0, 12, 10)
+        self.graph_type_filter = QComboBox()
+        self.graph_relation_filter = QComboBox()
+        self.graph_provenance_filter = QComboBox()
+        for combo, label, value in (
+            (self.graph_type_filter, "All entity types", ""),
+            (self.graph_relation_filter, "All relations", ""),
+            (self.graph_provenance_filter, "All provenance", "all"),
+        ):
+            combo.addItem(label, value)
+            combo.setAccessibleName(label)
+            combo.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            filters.addWidget(combo, 1)
+        self.graph_provenance_filter.addItem("Observed only", "observed")
+        self.graph_provenance_filter.addItem("Inferred only", "inferred")
+        reset = QPushButton("Reset filters")
+        reset.setObjectName("btnGhost")
+        reset.clicked.connect(self._reset_graph_filters)
+        filters.addWidget(reset)
+        self.graph_filters.hide()
+        self.graph_filters_button.toggled.connect(self.graph_filters.setVisible)
+        graph_layout.addWidget(self.graph_filters)
+
+        self.graph_view = GraphCanvas()
+        self.fit_graph_button.clicked.connect(self.graph_view.fit)
         self.graph_summary = QLabel("No graph loaded")
         self.graph_summary.setObjectName("graphSummary")
         self.graph_summary.setWordWrap(True)
-        self.graph_summary.setMinimumWidth(0)
-        self.graph_search = QLineEdit()
-        self.graph_search.setObjectName("graphSearch")
-        self.graph_search.setPlaceholderText("Find entity, source or attribute…")
-        self.graph_search.setClearButtonEnabled(True)
-        self.graph_type_filter = QComboBox()
-        self.graph_type_filter.setObjectName("graphFilter")
-        self.graph_type_filter.addItem("All entity types", "")
-        self.graph_relation_filter = QComboBox()
-        self.graph_relation_filter.setObjectName("graphFilter")
-        self.graph_relation_filter.addItem("All relations", "")
-        self.graph_provenance_filter = QComboBox()
-        self.graph_provenance_filter.setObjectName("graphFilter")
-        self.graph_provenance_filter.addItem("All provenance", "all")
-        self.graph_provenance_filter.addItem("Observed only", "observed")
-        self.graph_provenance_filter.addItem("Inferred only", "inferred")
         self.graph_aggregate_check = QCheckBox("Group dense types")
-        self.graph_aggregate_check.setChecked(True)
-        self.graph_aggregate_check.stateChanged.connect(self.refresh_graph)
         self.graph_labels_check = QCheckBox("Labels")
-        self.graph_labels_check.setChecked(False)
-        self.graph_labels_check.stateChanged.connect(self.refresh_graph)
         self.graph_edges_check = QCheckBox("Relations")
+        self.graph_aggregate_check.setChecked(True)
+        self.graph_labels_check.setChecked(True)
         self.graph_edges_check.setChecked(True)
-        self.graph_edges_check.stateChanged.connect(self.refresh_graph)
-        self.fit_graph_button = QPushButton("Fit")
-        self.fit_graph_button.setObjectName("btnGhost")
-        self.fit_graph_button.clicked.connect(self.refresh_graph)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(14, 11, 14, 11)
+        footer.setSpacing(16)
+        footer.addWidget(self.graph_summary, 1)
+        self.graph_aggregate_check.toggled.connect(self.refresh_graph)
+        self.graph_labels_check.toggled.connect(self._update_graph_layers)
+        self.graph_edges_check.toggled.connect(self._update_graph_layers)
+        self._update_graph_layers()
+        for check in (self.graph_aggregate_check, self.graph_labels_check, self.graph_edges_check):
+            footer.addWidget(check)
         self.graph_legend = QLabel(
-            "<span style='color:#35c7b1'>●</span> observed &nbsp; "
-            "<span style='color:#94a3b8'>●</span> inferred &nbsp; "
-            "<span style='color:#fbbf24'>●</span> proposed/focus &nbsp; "
-            "<span style='color:#f87171'>◉</span> high-risk finding"
+            "<span style='color:#63d5c4'>━━</span> Observed &nbsp;&nbsp; "
+            "<span style='color:#9cacca'>┄┄</span> Inferred &nbsp;&nbsp; "
+            "<span style='color:#fbbf24'>◯</span> Proposed or focused &nbsp;&nbsp; "
+            "<span style='color:#fb8190'>◯</span> High risk"
         )
         self.graph_legend.setObjectName("graphLegend")
-        graph_header.addWidget(self.graph_summary, 0, 0, 1, 5)
-        graph_header.addWidget(self.graph_search, 1, 0, 1, 2)
-        graph_header.addWidget(self.graph_type_filter, 1, 2)
-        graph_header.addWidget(self.graph_relation_filter, 1, 3)
-        graph_header.addWidget(self.graph_provenance_filter, 1, 4)
-        graph_header.addWidget(self.graph_legend, 2, 0, 1, 2)
-        options = QHBoxLayout()
-        options.setSpacing(12)
-        options.addWidget(self.graph_aggregate_check)
-        options.addWidget(self.graph_labels_check)
-        options.addWidget(self.graph_edges_check)
-        options.addWidget(self.fit_graph_button)
-        graph_header.addLayout(options, 2, 2, 1, 3)
-        graph_header.setColumnStretch(0, 2)
-        graph_header.setColumnStretch(1, 2)
-        graph_layout.addWidget(graph_toolbar)
+        self.graph_legend.setContentsMargins(14, 0, 14, 10)
+        self.graph_legend.hide()
 
         self._graph_filter_timer = QTimer(self)
         self._graph_filter_timer.setSingleShot(True)
@@ -95,12 +233,7 @@ class GraphScreenMixin:
         self.graph_relation_filter.currentIndexChanged.connect(self.refresh_graph)
         self.graph_provenance_filter.currentIndexChanged.connect(self.refresh_graph)
 
-        self.graph_view = QWebEngineView()
-        # Default page background is white — a jarring flash before the
-        # dark graph html paints (and a white block in headless runs).
-        self.graph_view.page().setBackgroundColor(QColor("#0a0f14"))
-        self.graph_view.setMinimumSize(0, 0)
-        self.graph_brief = QLabel("Run collection to build an intelligence brief.")
+        self.graph_brief = QLabel("No saved graph data.")
         self.graph_brief.setObjectName("graphBriefText")
         self.graph_brief.setWordWrap(True)
         self.graph_brief.setTextFormat(Qt.RichText)
@@ -117,8 +250,8 @@ class GraphScreenMixin:
         brief_scroll = QScrollArea()
         brief_scroll.setObjectName("graphBriefScroll")
         brief_scroll.setWidgetResizable(True)
-        brief_scroll.setMinimumWidth(285)
-        brief_scroll.setMaximumWidth(360)
+        brief_scroll.setMinimumWidth(248)
+        brief_scroll.setMaximumWidth(325)
         brief_scroll.setWidget(brief_panel)
         graph_splitter = QSplitter(Qt.Horizontal)
         graph_splitter.setObjectName("graphSplitter")
@@ -128,7 +261,11 @@ class GraphScreenMixin:
         graph_splitter.setCollapsible(0, False)
         graph_splitter.setCollapsible(1, False)
         graph_splitter.setSizes([900, 310])
+        brief_scroll.hide()
+        self.graph_brief_button.toggled.connect(brief_scroll.setVisible)
         graph_layout.addWidget(graph_splitter, 1)
+        graph_layout.addLayout(footer)
+        graph_layout.addWidget(self.graph_legend)
         self.graph_splitter = graph_splitter
         tabs.addTab(graph_widget, "Asset Graph")
 
@@ -172,9 +309,7 @@ class GraphScreenMixin:
         self.probe_plan_table.setMinimumHeight(180)
         attack_brief_layout.addWidget(self.probe_plan_table, 1)
 
-        self.attack_graph_view = QWebEngineView()
-        self.attack_graph_view.page().setBackgroundColor(QColor("#0a0f14"))
-        self.attack_graph_view.setMinimumSize(0, 0)
+        self.attack_graph_view = GraphCanvas()
         attack_splitter = QSplitter(Qt.Horizontal)
         attack_splitter.setObjectName("graphSplitter")
         attack_splitter.addWidget(self.attack_graph_view)
@@ -197,7 +332,21 @@ class GraphScreenMixin:
         target = self._target_output_name()
         return self._assessment_dir() / f"{target}_attack_plan.md"
 
+    def _update_graph_layers(self):
+        self.graph_view.set_layers(
+            self.graph_labels_check.isChecked(), self.graph_edges_check.isChecked()
+        )
+
+    def _reset_graph_filters(self):
+        with QSignalBlocker(self.graph_search):
+            self.graph_search.clear()
+        for combo in (self.graph_type_filter, self.graph_relation_filter, self.graph_provenance_filter):
+            with QSignalBlocker(combo):
+                combo.setCurrentIndex(0)
+        self.refresh_graph()
+
     def refresh_graph(self):
+        self._graph_filter_timer.stop()
         self._load_graph(self.current_assets)
 
     def _sync_graph_filter(self, combo: QComboBox, label: str, values: list[str]) -> None:
@@ -218,10 +367,10 @@ class GraphScreenMixin:
         relations = list((analysis.get("relations") or {}).items())[:4]
         types = list((analysis.get("types") or {}).items())[:5]
         pivot_rows = "".join(
-            "<li><b>{}</b><br><span style='color:#82919e'>{} · {} links</span></li>".format(
+            "<li><b>{}</b><br><span style='color:#99acc0'>{} · {}</span></li>".format(
                 html_escape(str(pivot.get("label", ""))[:72]),
                 html_escape(str(pivot.get("type", "unknown")).replace("_", " ")),
-                int(pivot.get("degree", 0) or 0),
+                _count(int(pivot.get("degree", 0) or 0), "link"),
             )
             for pivot in pivots
         ) or "<li>No connected pivots in this view</li>"
@@ -238,9 +387,11 @@ class GraphScreenMixin:
             if filtered else ""
         )
         return (
-            scope_note
+            "<style>p {margin: 0 0 14px; line-height: 125%} b {color: #dceaf5}"
+            "ol {margin-left: -14px} li {margin-bottom: 6px}</style>"
+            + scope_note
             + "<p><b>Structure</b><br>"
-            + f"{analysis.get('components', 0)} component(s) · "
+            + _count(analysis.get("components", 0), "component") + " · "
             + f"{analysis.get('isolated', 0)} isolated · "
             + f"density {float(analysis.get('density', 0.0)):.3f}</p>"
             + "<p><b>Provenance</b><br>"
@@ -248,9 +399,8 @@ class GraphScreenMixin:
             + f"{provenance.get('inferred', 0)} inferred · "
             + f"{provenance.get('proposed', 0)} proposed</p>"
             + "<p><b>Evidence coverage</b><br>"
-            + f"{analysis.get('source_count', 0)} distinct sources · "
-            + f"{analysis.get('affected', 0)} affected entities · "
-            + f"<span style='color:#f87171'>{analysis.get('high_risk', 0)} high-risk</span></p>"
+            + _count(analysis.get("source_count", 0), "distinct source") + "<br>"
+            + f"{analysis.get('affected', 0)} affected · {analysis.get('high_risk', 0)} high risk</p>"
             + f"<p><b>Entity mix</b><br>{type_text}</p>"
             + f"<p><b>Relations</b><br>{relation_text}</p>"
             + f"<p><b>Priority pivots</b></p><ol>{pivot_rows}</ol>"
@@ -301,50 +451,44 @@ class GraphScreenMixin:
         raw_nodes = len(raw_graph["nodes"])
         raw_edges = len(raw_graph["edges"])
         analysis = analyze_display_graph(graph)
-        self.graph_summary.setText(
-            f"Intelligence picture: {raw_nodes} entities · {raw_edges} relations  |  "
-            f"View: {len(nodes)} entities · {len(edges)} relations · "
-            f"{analysis['components']} component(s)"
+        active = sum(bool(combo.currentIndex()) for combo in (
+            self.graph_type_filter, self.graph_relation_filter, self.graph_provenance_filter
+        ))
+        self.graph_filters_button.setText(f"Filters ({active})" if active else "Filters")
+        self.fit_graph_button.setEnabled(bool(nodes))
+        self.graph_legend.setVisible(bool(nodes))
+        self.graph_summary.setText("     ".join((
+            _count(len(nodes), "entity", "entities"),
+            _count(len(edges), "relation"),
+            _count(analysis["components"], "component"),
+        )))
+        self.graph_summary.setToolTip(
+            f"Full graph  ·  {_count(raw_nodes, 'entity', 'entities')} and {_count(raw_edges, 'relation')}"
         )
         self.graph_brief.setText(
             self._graph_brief_html(analysis, bool(meta.get("filtered")))
         )
 
         if not nodes:
-            self.graph_view.setHtml(
-                EMPTY_GRAPH_HTML.format(
-                    message=(
-                        "No entities match the current intelligence filters."
-                        if raw_nodes else "No asset graph available yet. Run collection first."
-                    )
-                )
-            )
+            if raw_nodes:
+                self.graph_view.show_empty("No matching entities", "Clear the search or reset your filters.")
+            else:
+                self.graph_view.show_empty("No graph data", "This assessment has no saved entities.")
             self._graph_render_key = None
             return
 
-        # Skip identical re-renders (load_results runs on many events) and
-        # defer the paint so startup/refresh work doesn't block the UI thread.
-        render_key = (
-            hash(json.dumps(graph, sort_keys=True, default=str)),
-            self.graph_labels_check.isChecked(),
-            self.graph_edges_check.isChecked(),
-            aggregate,
-        )
+        # Keep the current viewport on identical refreshes.
+        render_key = hash(json.dumps(graph, sort_keys=True, default=str))
         if getattr(self, "_graph_render_key", None) == render_key:
             return
         self._graph_render_key = render_key
         html = render_gravis_html(
             graph,
-            show_labels=self.graph_labels_check.isChecked(),
-            show_edges=self.graph_edges_check.isChecked(),
+            show_labels=True,
+            show_edges=True,
             height=max(640, self.graph_view.height() - 20),
         )
-        QTimer.singleShot(
-            0,
-            lambda: self.graph_view.setHtml(
-                html, QUrl.fromLocalFile(str(ROOT_DIR))
-            ),
-        )
+        self.graph_view.setHtml(html, QUrl.fromLocalFile(str(ROOT_DIR)))
 
     def _attack_graph_path(self) -> Path:
         target = self._target_output_name()
@@ -372,11 +516,8 @@ class GraphScreenMixin:
                 "(--pentest) and run."
             )
             self.probe_plan_table.setRowCount(0)
-            self.attack_graph_view.setHtml(
-                EMPTY_GRAPH_HTML.format(
-                    message="No attack graph yet. Enable Engagement → Attack graph "
-                            "(--pentest) and run the target."
-                )
+            self.attack_graph_view.show_empty(
+                "No saved attack graph", "This assessment has no graph to display."
             )
             self._attack_render_key = None
             return
@@ -429,9 +570,4 @@ class GraphScreenMixin:
         if getattr(self, "_attack_render_key", None) == render_key:
             return
         self._attack_render_key = render_key
-        QTimer.singleShot(
-            0,
-            lambda: self.attack_graph_view.setHtml(
-                html, QUrl.fromLocalFile(str(ROOT_DIR))
-            ),
-        )
+        self.attack_graph_view.setHtml(html, QUrl.fromLocalFile(str(ROOT_DIR)))
