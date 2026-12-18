@@ -4,7 +4,90 @@ Mixin for gui.app.MainWindow; see that class for composition.
 """
 from __future__ import annotations
 
+from gui.workspace import EmptyPanel, page_search, view_switch
+from core.evidence_manifest import checked_evidence
 from gui._shared import *  # noqa: F401,F403
+
+
+class RecordView(QStackedWidget):
+    """Keep the source table intact while changing its density or reading a row."""
+
+    def __init__(self, table, reset):
+        super().__init__()
+        self.table = table
+        self.body = QSplitter(Qt.Horizontal)
+        self.body.setObjectName("recordSplit")
+        self.body.setChildrenCollapsible(False)
+        self.body.addWidget(table)
+        self.addWidget(self.body)
+        self.empty = EmptyPanel("data", "Clear filters", reset)
+        self.addWidget(self.empty)
+        self.meter = QProgressBar()
+        self.meter.setObjectName("matchMeter")
+        self.meter.setTextVisible(False)
+        self.meter.setFixedHeight(3)
+        self.meter.setAccessibleName("Visible rows")
+        self.compact = view_switch("compact", "Compact", "Reduce row height")
+        self.details = view_switch("sidebar", "Details", "Show the full values of the current row")
+        self.compact.toggled.connect(self.set_compact)
+
+        self.inspector = QTextEdit()
+        self.inspector.setReadOnly(True)
+        self.inspector.setAccessibleName("Selected record details")
+        self.inspector.setMinimumWidth(230)
+        self.inspector.setMaximumWidth(360)
+        self.inspector.setObjectName("recordDetails")
+        self.inspector.document().setDocumentMargin(14)
+        self.inspector.document().setDefaultStyleSheet(
+            "h3 {color: #e3eef7; margin: 0 0 18px; font-size: 15px}"
+            "h4 {color: #8cceca; margin: 15px 0 4px; font-size: 12px}"
+            "p {margin: 0 0 10px; white-space: pre-wrap}"
+        )
+        self.body.addWidget(self.inspector)
+        self.body.setStretchFactor(0, 1)
+        self.body.setSizes([760, 280])
+        self.inspector.hide()
+        self.details.toggled.connect(self.inspector.setVisible)
+        self.details.toggled.connect(self.show_row)
+        table.itemSelectionChanged.connect(self.show_row)
+        table.currentCellChanged.connect(self.show_row)
+
+    def set_compact(self, compact):
+        self.table.verticalHeader().setDefaultSectionSize(29 if compact else 39)
+
+    def show_row(self):
+        if not self.details.isChecked():
+            return
+        row = self.table.currentRow()
+        valid = (row >= 0 and not self.table.isRowHidden(row)
+                 and self.table.selectionModel().isRowSelected(row))
+        if not valid:
+            self.inspector.setPlainText("Select a row to see its details.")
+            return
+        parts = [f"<h3>Row {row + 1:,}</h3>"]
+        for index in range(self.table.columnCount()):
+            label = self.table.horizontalHeaderItem(index).text()
+            item = self.table.item(row, index)
+            value = (item.text() if item else "") or "—"
+            parts.append(f"<h4>{html_escape(label)}</h4><p>{html_escape(value)}</p>")
+        self.inspector.setHtml("".join(parts))
+
+    def update_count(self, visible, total):
+        self.meter.setRange(0, max(total, 1))
+        self.meter.setValue(visible)
+        self.meter.setToolTip(f"{visible:,} of {total:,} rows visible")
+        self.meter.setVisible(0 < visible < total)
+        self.details.setEnabled(bool(visible))
+        self.compact.setEnabled(bool(visible))
+        if not visible:
+            self.empty.title.setText("No matching rows" if total else "No records yet")
+            self.empty.caption.setText(
+                "Try a different search or clear your filters." if total else
+                "This table has no saved records for the current assessment."
+            )
+            self.empty.reset.setVisible(bool(total))
+        self.setCurrentWidget(self.body if visible else self.empty)
+        self.show_row()
 
 
 class DataScreenMixin:
@@ -62,6 +145,7 @@ class DataScreenMixin:
         tabs.tabBar().setUsesScrollButtons(True)
         tabs.tabBar().setDrawBase(False)
         self.data_tabs = tabs
+        self.record_views = {}
         self._table_filters: dict[QTableWidget, tuple[QLineEdit, QLabel, QComboBox | None]] = {}
 
         self.assets_table = QTableWidget(0, 4)
@@ -96,12 +180,13 @@ class DataScreenMixin:
         self.evidence_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.evidence_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
         self.evidence_table.cellDoubleClicked.connect(self._open_evidence_cell)
-        tabs.addTab(self._wrap_data_tab(self.evidence_table, "Filter evidence…"), "Evidence")
+        self.evidence_page = self._wrap_data_tab(self.evidence_table, "Filter evidence…")
+        tabs.addTab(self.evidence_page, "Evidence")
 
         self.submissions_table = QTableWidget(0, 4)
         self.submissions_table.setHorizontalHeaderLabels(["File", "Finding", "Size", "Path"])
         self.submissions_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.submissions_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.submissions_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.submissions_table.cellDoubleClicked.connect(self._open_submission_cell)
         tabs.addTab(
             self._wrap_data_tab(self.submissions_table, "Filter submissions…"),
@@ -119,20 +204,46 @@ class DataScreenMixin:
         bar_layout = QHBoxLayout()
         bar_layout.setContentsMargins(0, 0, 0, 0)
         bar_layout.setSpacing(6)
-        search = QLineEdit()
-        search.setPlaceholderText(placeholder)
-        search.setClearButtonEnabled(True)
+        search = page_search(page, placeholder)
+
+        def reset():
+            if status_combo is not None:
+                status_combo.setCurrentIndex(0)
+            search.clear()
+            search.setFocus()
+
+        view = RecordView(table, reset)
+        self.record_views[table] = view
         count_label = QLabel("0 of 0")
-        count_label.setObjectName("opsSecondary")
+        count_label.setObjectName("recordCount")
         bar_layout.addWidget(search, 1)
         if status_combo is not None:
             bar_layout.addWidget(status_combo)
         bar_layout.addWidget(count_label)
+        bar_layout.addWidget(view.compact)
+        bar_layout.addWidget(view.details)
         table_layout = QVBoxLayout(page)
-        table_layout.setContentsMargins(0, 0, 0, 0)
-        table_layout.setSpacing(4)
+        table_layout.setContentsMargins(12, 12, 12, 12)
+        table_layout.setSpacing(10)
+        table.setAlternatingRowColors(True)
+        table.setShowGrid(False)
+        table.verticalHeader().hide()
+        table.verticalHeader().setMinimumSectionSize(26)
+        view.set_compact(False)
+        table.setWordWrap(False)
+        table.horizontalHeader().setMinimumSectionSize(70)
+        table.setObjectName("recordsTable")
+        if table is self.assets_table:
+            table.setColumnWidth(0, 142)
+            table.setColumnWidth(2, 135)
+            table.setColumnWidth(3, 195)
+        table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         table_layout.addLayout(bar_layout)
-        table_layout.addWidget(table, 1)
+        table_layout.addWidget(view.meter)
+        table_layout.addWidget(view, 1)
+        view.update_count(0, 0)
 
         self._table_filters[table] = (search, count_label, status_combo)
         search.textChanged.connect(lambda _text, t=table: self._apply_table_filter(t))
@@ -179,12 +290,10 @@ class DataScreenMixin:
         for item in evidence_items:
             if not isinstance(item, dict) or item.get("type") != wanted:
                 continue
-            path = base / str(item.get("path") or "")
-            if not path.exists():
-                continue
             try:
-                doc = json.loads(path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+                _, raw = checked_evidence(base, item)
+                doc = json.loads(raw.decode("utf-8"))
+            except (ValueError, OSError, RuntimeError):
                 unreadable += 1
                 continue
             if not isinstance(doc, dict):
@@ -282,6 +391,7 @@ class DataScreenMixin:
                 item = QTableWidgetItem(value)
                 if col in (0, 4, 5, 6):
                     item.setData(Qt.UserRole, int(value or 0))
+                    item.setData(Qt.DisplayRole, int(value or 0))
                 if col == 2:
                     color = STATUS_COLORS.get(status.lower())
                     if color:
@@ -339,6 +449,16 @@ class DataScreenMixin:
         item = self.evidence_table.item(row, 4)
         if not item:
             return
-        path = self._assessment_dir() / item.text()
-        if path.exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        self._open_indexed_evidence(item.text())
+
+    def _open_indexed_evidence(self, relative: str):
+        matches = [item for item in self.current_evidence.get("items", [])
+                   if item.get("path") == relative]
+        try:
+            if len(matches) != 1:
+                raise ValueError("Ambiguous evidence reference")
+            path, _ = checked_evidence(self._assessment_dir(), matches[0])
+        except (ValueError, OSError, RuntimeError):
+            self.statusBar().showMessage("Evidence missing, changed or outside this assessment.", 5000)
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

@@ -4,6 +4,8 @@ Mixin for gui.app.MainWindow; see that class for composition.
 """
 from __future__ import annotations
 
+from PySide6.QtCore import QDir
+
 from gui._shared import *  # noqa: F401,F403
 
 
@@ -19,8 +21,10 @@ class CommonMixin:
         else:
             self.resize(1280, 820)
         self.setMinimumSize(1100, 720)
-        screen = self._settings.value("screen", 0, type=int)
-        self.show_screen(screen if isinstance(screen, int) else 0)
+        self._set_sidebar(self._sidebar_preference or self.width() < 1210)
+        home = self._screen_index("overview")
+        screen = self._settings.value("screen", home, type=int)
+        self.show_screen(screen if 0 <= screen < self.screen_stack.count() else home)
         # Restore pane splits so the operator's layout survives restarts.
         for name, splitter in (
             ("run_splitter", getattr(self, "run_splitter", None)),
@@ -94,6 +98,7 @@ class CommonMixin:
             "Keyboard Shortcuts",
             "Ctrl+1..9, Ctrl+0\tSwitch screen (Run, Triage, Graph, Data, "
             "Schema, Authz, CSPT, ORM Leak, Report, Settings)\n"
+            "Ctrl+Home\tOverview\n"
             "Ctrl+O\tOpen config file\n"
             "Ctrl+R / F5\tReload current results\n"
             "Ctrl+Enter\tStart run\n"
@@ -106,8 +111,8 @@ class CommonMixin:
     def _show_about(self):
         QMessageBox.about(
             self,
-            "About OSINT Agent",
-            "OSINT Agent — red team ops console\n\n"
+            "About BlackLance",
+            "BlackLance\n\n"
             "Proof-before-severity OSINT and exposure-mapping framework.\n"
             "Local-only: runs entirely from this workstation.",
         )
@@ -142,39 +147,49 @@ class CommonMixin:
                 self.actions_table.setItem(row, col, item)
 
     def _build_ops_strip(self) -> QFrame:
-        """Live run context: target, mode, state pill, progress, exposure."""
+        """Keep progress and status readable independently of the context length."""
         ops_strip = QFrame()
         ops_strip.setObjectName("opsStrip")
         ops_layout = QGridLayout(ops_strip)
-        ops_layout.setContentsMargins(14, 10, 14, 10)
-        self.operation_target_label = QLabel("Target: -")
+        ops_layout.setContentsMargins(18, 16, 18, 16)
+        ops_layout.setHorizontalSpacing(12)
+        ops_layout.setVerticalSpacing(9)
+        self.operation_target_label = QLabel("No target selected")
         self.operation_target_label.setObjectName("opsPrimary")
-        self.operation_target_label.setWordWrap(True)
-        self.operation_target_label.setMinimumWidth(0)
-        self.operation_mode_label = QLabel("Mode: -")
-        self.operation_mode_label.setObjectName("opsSecondary")
+        self.operation_target_label.setTextFormat(Qt.PlainText)
+        self.operation_target_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.operation_mode_label = QLabel()
+        self.operation_mode_label.setObjectName("runContext")
+        self.operation_mode_label.setTextFormat(Qt.PlainText)
         self.operation_mode_label.setWordWrap(True)
-        self.operation_mode_label.setMinimumWidth(0)
         self.operation_state_label = QLabel("Ready")
         self.operation_state_label.setObjectName("opsState")
         self.operation_state_label.setProperty("state", "idle")
-        self.operation_state_label.setMinimumWidth(0)
+        self.operation_state_label.setAlignment(Qt.AlignCenter)
+        self.progress_description = QLabel()
+        self.progress_description.setObjectName("progressDescription")
+        self.progress_description.setWordWrap(True)
+        self.progress_percent = QLabel("0%")
+        self.progress_percent.setObjectName("progressPercent")
         self.progress_bar = QProgressBar()
-        self.progress_bar.setMinimumWidth(0)
+        self.progress_bar.setObjectName("runProgress")
+        self.progress_bar.setAccessibleName("Module completion")
         self.progress_bar.setRange(0, 100)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(7)
         self.progress_bar.setValue(0)
-        self.progress_bar.setTextVisible(True)
-        self.exposure_label = QLabel("Exposure map: waiting for data")
-        self.exposure_label.setObjectName("opsSecondary")
+        self.exposure_label = QLabel()
+        self.exposure_label.setObjectName("runContext")
         self.exposure_label.setWordWrap(True)
-        self.exposure_label.setMinimumWidth(0)
         ops_layout.addWidget(self.operation_target_label, 0, 0)
-        ops_layout.addWidget(self.operation_mode_label, 1, 0)
-        ops_layout.addWidget(self.operation_state_label, 0, 1, 2, 1)
-        ops_layout.addWidget(self.progress_bar, 0, 2)
-        ops_layout.addWidget(self.exposure_label, 1, 2)
-        ops_layout.setColumnStretch(0, 2)
-        ops_layout.setColumnStretch(2, 3)
+        ops_layout.addWidget(self.operation_state_label, 0, 1, Qt.AlignRight)
+        ops_layout.addWidget(self.operation_mode_label, 1, 0, 1, 2)
+        ops_layout.setRowMinimumHeight(2, 4)
+        ops_layout.addWidget(self.progress_description, 3, 0)
+        ops_layout.addWidget(self.progress_percent, 3, 1, Qt.AlignRight)
+        ops_layout.addWidget(self.progress_bar, 4, 0, 1, 2)
+        ops_layout.addWidget(self.exposure_label, 5, 0, 1, 2)
+        ops_layout.setColumnStretch(0, 1)
         return ops_strip
 
     def eventFilter(self, obj, event):
@@ -250,6 +265,7 @@ class CommonMixin:
             if show:
                 visible += 1
         count_label.setText(f"{visible} of {total}")
+        self.record_views[table].update_count(visible, total)
 
     def _table_context_menu(self, table: QTableWidget, pos):
         index = table.indexAt(pos)
@@ -398,19 +414,24 @@ class CommonMixin:
         defaults = {"module": {}, "assets": {"nodes": [], "edges": []},
                     "findings": {"findings": []}, "evidence": {"items": []}}
         snapshot_path = state_dir / "snapshot.json"
-        if snapshot_path.exists():
-            snapshot = self._read_json(snapshot_path, None)
+        bound = state_dir.parent.parent.name == "assessments"
+        if bound or snapshot_path.exists():
+            if bound:
+                try:
+                    store = AssessmentStore(self.output_dir, self.target_input.text())
+                    selected, snapshot = store.open_snapshot(state_dir.parent.name)
+                    if selected.directory.resolve() != state_dir.parent.resolve():
+                        snapshot = None
+                except (OSError, ValueError):
+                    # A newly allocated ID can precede its first commit.
+                    if (state_dir.parent.name == self._pending_assessment
+                            and not state_dir.parent.exists()):
+                        return defaults
+                    snapshot = None
+            else:
+                snapshot = self._read_json(snapshot_path, None)
             if valid_snapshot(snapshot):
-                valid_identity = True
-                if state_dir.parent.parent.name == "assessments":
-                    try:
-                        expected = AssessmentStore(self.output_dir, self.target_input.text()).open(
-                            state_dir.parent.name).metadata
-                        valid_identity = snapshot["module"].get("assessment") == expected
-                    except (ValueError, OSError):
-                        valid_identity = False
-                if valid_identity:
-                    return {key: snapshot[key] for key in defaults}
+                return {key: snapshot[key] for key in defaults}
             # Never mix a broken commit with possibly stale compatibility views.
             errors = getattr(self, "_read_errors", [])
             errors.extend(["snapshot.json", *(f"{key}.json" for key in defaults)])
@@ -433,7 +454,7 @@ class CommonMixin:
             f'<span style="color:#f87171">{html_escape(text.rstrip())}</span>'
         )
 
-    def _update_risk_metrics(self, findings_list: list[dict], summary_bundle: dict):
+    def _update_risk_metrics(self, findings_list: list[dict], summary_bundle: dict | None = None):
         """Max Risk / Crit-High from live findings; report summary as fallback.
 
         These two metrics used to read the report-time summary snapshot
@@ -447,6 +468,9 @@ class CommonMixin:
                 1 for f in findings_list
                 if str(f.get("severity", "")).upper() in ("CRITICAL", "HIGH")
             )))
+        elif summary_bundle is None:
+            self.max_risk_value.setText("-")
+            self.critical_high_value.setText("0")
         else:
             risk = summary_bundle.get("risk", {})
             self.max_risk_value.setText(str(risk.get("max_score", "-")))
@@ -466,6 +490,7 @@ class CommonMixin:
             self.current_assets = {"nodes": [], "edges": []}
             self.current_evidence = {"items": []}
             self.current_findings = []
+            self.findings_table.clearSelection()
             self._triage = {}
             self.current_attack_graph = {}
             self._loaded_assessment_path = identity
@@ -473,7 +498,12 @@ class CommonMixin:
         stores = self._read_investigation(state_dir)
         module, assets, findings, evidence = (
             stores[k] for k in ("module", "assets", "findings", "evidence"))
-        summary_bundle = self._read_json(self._summary_path(), {})
+        summary_path = self._summary_path()
+        summary_bundle = self._read_json(summary_path, {})
+        if (not isinstance(summary_bundle, dict)
+                or not isinstance(summary_bundle.get("risk", {}), dict)):
+            self._read_errors.append(summary_path.name)
+            summary_bundle = {}
         # A corrupt file must not zero the UI: keep the previous
         # in-memory store for it and flag the problem. Returning the
         # default used to read as "the run produced nothing".
@@ -515,7 +545,13 @@ class CommonMixin:
         # Live risk: computed from findings in state instead of the
         # report-time summary snapshot, so Max Risk / Crit-High never lag
         # behind findings that changed since the last report run.
-        self._update_risk_metrics(findings_list, summary_bundle)
+        # An empty commit supersedes an older non-empty report. Keep the
+        # summary fallback for legacy directories with only report artifacts.
+        if "findings.json" not in failed and (
+                (state_dir / "snapshot.json").is_file() or (state_dir / "findings.json").is_file()):
+            self._update_risk_metrics(findings_list)
+        else:
+            self._update_risk_metrics(findings_list, summary_bundle)
 
         report_path = self._report_path()
         report_display = self._display_path(report_path) if report_path.exists() else "-"
@@ -538,6 +574,10 @@ class CommonMixin:
         self.current_assets = assets
         self.current_module = module
         self.current_evidence = evidence
+        self._overview_context = self._assessment_context[1] if self._assessment_context else ""
+        if self.assessment_combo.currentData():
+            self._overview_context += "  /  " + self.assessment_combo.currentData()[:12]
+        self._refresh_nav_badges()
         # Reads the stores above, so it runs after the last-good swap.
         self._load_schema_view()
         self._load_authz_view()
@@ -546,6 +586,7 @@ class CommonMixin:
         self._update_operation_context()
         self.refresh_graph()
         self._load_attack_graph()
+        failed.update(self._read_errors)
         if failed:
             self._set_status(
                 "error",
@@ -554,10 +595,10 @@ class CommonMixin:
             )
         if report_path.exists():
             report_text = report_path.read_text(errors="replace")
-            self.report_preview.setMarkdown(report_text)
-            self.report_raw.setPlainText(report_text)
+            self._render_report(report_text)
         else:
             message = "No report generated yet. Use the Report action or enable automatic report generation."
+            self._clear_outline()
             self.report_preview.setPlainText(message)
             self.report_raw.setPlainText("")
         if attack_plan_path.exists():
@@ -566,6 +607,8 @@ class CommonMixin:
             self.attack_plan_preview.setPlainText(
                 "No AI attack plan generated yet. Run AI Attack Plan after OSINT collection."
             )
+
+        self._sync_report_footer()
 
     def _display_path(self, path: Path, max_parts: int = 4) -> str:
         parts = path.parts
@@ -732,7 +775,7 @@ class CommonMixin:
             return default
         try:
             return json.loads(path.read_text())
-        except (json.JSONDecodeError, OSError) as exc:
+        except (ValueError, OSError):
             errors = getattr(self, "_read_errors", None)
             if errors is not None:
                 errors.append(path.name)
@@ -835,4 +878,5 @@ class CommonMixin:
             qss = theme_path.read_text(encoding="utf-8")
         except OSError:
             return
+        QDir.setSearchPaths("blui", [str(theme_path.parent / "icons")])
         self.setStyleSheet(qss)

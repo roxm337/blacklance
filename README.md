@@ -424,6 +424,43 @@ A local hash detects corruption or local tampering, but it is **not a signature*
 cannot detect whole-store replacement. Only an externally stored anchor adds an
 out-of-store reference. The anchor file states this explicitly.
 
+The audit, operations and mutation logs use separate hash chains. By default,
+each writer verifies the log when it opens and checks any changes before
+appending. A record with duplicate fields, invalid UTF-8 or a missing final
+newline stops the write. Preserve the file for review if verification fails.
+A running writer also checks that its last recorded hash is still present at
+the same sequence number. After a restart, detecting a shorter or replaced
+but internally consistent log requires an independently saved sequence number
+and hash for that log.
+
+The shared host check treats a configured instance and its subdomains as
+in scope. A parent domain needs its own configured anchor. This check alone
+does not enforce engagement rules across the entire application.
+
+Report exports recognize only a JSON boolean `true` as verified. They mask
+recognized credentials in report fields, asset history and evidence copied
+into attachments. History uses hashes to distinguish asset keys that would
+otherwise look identical after redaction. Raw evidence, saved state and
+earlier exports can still contain secrets. Restrict access to those files
+and review new exports before sharing them.
+
+Report generation checks indexed evidence against its saved digest before replacing
+reports or history. If that check fails, preserve the original assessment and look
+for an intact copy of the referenced evidence. Legacy entries without a digest
+cannot establish the original bytes. Manifest verification requires a readable,
+matching anchor, including when you supply an external copy.
+
+### Reviewing saved assessments
+
+Use **Overview → Review summary** to compare verdict counts for two assessments
+of the same service. The Markdown export contains aggregate counts only. A
+decrease in findings does not establish remediation.
+
+Triage saves a multi-row decision in one write. If two windows change the same
+decision, reload the assessment before retrying the edit. The findings CSV
+export prefixes formula-like text with an apostrophe for spreadsheet use.
+The saved findings retain their original text.
+
 ---
 
 ## Testing

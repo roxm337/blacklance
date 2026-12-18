@@ -15,7 +15,7 @@ import yaml
 import pytest
 from PySide6.QtCore import QItemSelectionModel, QProcess, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QTableWidgetItem
+from PySide6.QtWidgets import QApplication, QMessageBox, QPlainTextEdit, QTableWidgetItem
 
 from gui.app import (
     MainWindow,
@@ -428,6 +428,43 @@ def _assessment_window(tmp_path, target="localhost:3000"):
     window.target_input.setText(target)
     window._target_reload_timer.stop()
     return window, app
+
+
+def test_review_summary_uses_saved_records_without_switching_selection(tmp_path, monkeypatch):
+    from gui.review import ReviewDialog
+
+    window, app = _assessment_window(tmp_path)
+    store = AssessmentStore(window.output_dir, "localhost:3000")
+    earlier, current = store.create(), store.create()
+    other = AssessmentStore(window.output_dir, "localhost:3001").create()
+    state = StateManager(str(current.directory))
+    state.add_finding("Internal note", "LOW", "FIRM", "Test", "Private")
+    state.save()
+    window._refresh_assessments(preferred=current.id)
+    window.load_results()
+    window.finding_search.setText("no matching records")
+    window.show_screen(window._screen_index("overview"))
+    dialogs = []
+
+    def inspect(dialog):
+        dialogs.append(dialog.current_id)
+        assert dialog.baseline.count() == 2
+        assert dialog.baseline.itemData(1) == earlier.id
+        assert dialog.baseline.findData(other.id) == -1
+        assert "| Awaiting review | 1 |" in dialog.markdown
+        assert "Internal note" not in dialog.markdown
+
+    monkeypatch.setattr(ReviewDialog, "exec", inspect)
+    window.overview.summary_button.click()
+    assert dialogs == [current.id]
+    assert window.assessment_combo.currentData() == current.id
+    assert window.finding_search.text() == "no matching records"
+    # During the debounce interval the old selection belongs to another origin.
+    window.target_input.setText("localhost:3001")
+    window._open_review_summary()
+    assert dialogs == [current.id]
+    window.close()
+    app.processEvents()
 
 
 @pytest.mark.parametrize("corruption", ["broken", "swapped"])
@@ -982,11 +1019,46 @@ def test_poll_run_state_updates_progress_and_pill(tmp_path):
     total = len(get_all_module_ids())
     assert window.progress_bar.value() == min(100, int(3 / total * 100))
     assert window.progress_bar.format() == f"3/{total} modules complete"
+    assert window.progress_description.text() == window.progress_bar.format()
+    assert window.progress_percent.text() == f"{window.progress_bar.value()}%"
     assert window.completed_value.text() == "3"
     assert window.incomplete_value.text() == "0"
     assert window.requests_value.text() == "7"
     assert window.status_label.text().startswith(f"Running · 3/{total} · ")
 
+    window.close()
+    app.processEvents()
+
+
+def test_run_log_preserves_content_when_wrapped_and_cleared():
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    window.show_screen(window._screen_index("run"))
+    window.resize(1100, 720)
+    window.show()
+    app.processEvents()
+    scroll = window.run_splitter.widget(0)
+    assert scroll.widget().width() <= scroll.viewport().width()
+    assert window.progress_bar.width() > 0
+    log = window.log_output
+    log.clear()
+    assert window.log_empty.isVisible()
+    assert window.log_line_count.text() == "0 lines"
+    log.appendPlainText("A long message " * 50)
+    assert window.log_line_count.text() == "1 line"
+    assert not window.log_empty.isVisible()
+    log.appendPlainText("Second message")
+    content = log.toPlainText()
+    assert window.log_line_count.text() == "2 lines"
+    assert log.lineWrapMode() == QPlainTextEdit.WidgetWidth
+    window.wrap_log.click()
+    assert log.lineWrapMode() == QPlainTextEdit.NoWrap
+    window.wrap_log.click()
+    assert log.lineWrapMode() == QPlainTextEdit.WidgetWidth
+    assert log.toPlainText() == content
+    window.clear_button.click()
+    assert window.log_empty.isVisible()
+    assert window.log_line_count.text() == "0 lines"
     window.close()
     app.processEvents()
 
@@ -1161,7 +1233,7 @@ def test_nav_rail_switches_stacked_screens():
     # The rail is the app shell's own contract, so the full order is asserted
     # here and only here; each capability screen test checks its own entry.
     assert keys == ["run", "triage", "graph", "data", "schema", "authz",
-                    "cspt", "orm", "report", "settings"]
+                    "cspt", "orm", "report", "settings", "overview"]
     count = len(window.SCREEN_DEFS)
     assert window.screen_stack.count() == count
 

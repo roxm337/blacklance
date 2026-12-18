@@ -10,8 +10,8 @@ os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QFile, QSettings, Qt
+from PySide6.QtWidgets import QApplication, QMessageBox, QPlainTextEdit
 
 from gui.app import MainWindow
 from modules import get_all_module_ids
@@ -180,6 +180,91 @@ def test_export_findings_csv(tmp_path, monkeypatch):
     app.processEvents()
 
 
+def test_settings_navigation_restores_tab_and_excludes_secrets(tmp_path):
+    window, app = _window(tmp_path)
+    tabs = window.settings_tabs
+    tabs.setCurrentIndex(1)
+    window.llm_api_key_input.setText("sample-never-index")
+    window.settings_search.setText("sample-never-index")
+    assert window.settings_content.currentWidget() is window.settings_empty
+    window.settings_empty.reset.click()
+    assert tabs.currentIndex() == 1
+    window.settings_search.setText("provider")
+    assert tabs.currentIndex() == 0
+    assert window.settings_content.currentWidget() is tabs
+    window.settings_search.setText("raw yaml")
+    assert tabs.currentWidget().isAncestorOf(window.raw_config_editor)
+    window.settings_search.clear()
+    assert tabs.currentIndex() == 1
+    assert window.llm_api_key_input.text() == "sample-never-index"
+    assert all(QFile.exists(f"blui:{name}.svg") for name in ("up", "down"))
+    window.close()
+    app.processEvents()
+
+
+def test_record_view_tracks_filtered_selection_and_empty_state(tmp_path):
+    window, app = _window(tmp_path)
+    table = window.assets_table
+    view = window.record_views[table]
+    search, count, _ = window._table_filters[table]
+    window._load_assets([])
+    assert view.currentWidget() is view.empty
+    assert view.empty.reset.isHidden()
+    window._load_assets([
+        {"type": "Draft", "value": "<b>Notes</b> & references"},
+        {"type": "Print", "value": "Cover"},
+    ])
+    table.sortItems(0, Qt.AscendingOrder)
+    table.selectRow(0)
+    view.details.click()
+    assert "<b>Notes</b> & references" in view.inspector.toPlainText()
+    height = table.rowHeight(0)
+    view.compact.click()
+    assert table.rowHeight(0) < height
+    search.setText("cover")
+    assert count.text() == "1 of 2"
+    assert view.meter.value() == 1 and view.meter.maximum() == 2
+    assert "Notes" not in view.inspector.toPlainText()
+    search.setText("not in this table")
+    assert view.currentWidget() is view.empty
+    assert not view.empty.reset.isHidden()
+    view.empty.reset.click()
+    assert view.currentWidget() is view.body
+    assert search.text() == ""
+    assert count.text() == "2 of 2"
+    window.close()
+    app.processEvents()
+
+
+def test_report_reader_outline_wrap_and_reload(tmp_path):
+    window, app = _window(tmp_path)
+    window.resize(1100, 720)
+    window.show()
+    window._render_report("# Studio 🖌\n\n" + "A paragraph.\n\n" * 40 +
+                          "## Prints\n\n" + "Another paragraph.\n\n" * 40)
+    window.show_screen(window._screen_index("report"))
+    app.processEvents()
+    outline = window.report_outline
+    assert outline.count() == 2
+    assert window.report_preview.verticalScrollBar().value() == 0
+    outline.setCurrentRow(1)
+    assert window.report_preview.textCursor().block().text() == "Prints"
+    assert window.reading_progress.value() > 0
+    window.outline_button.click()
+    assert window.outline_panel.isHidden()
+    window.report_tabs.setCurrentWidget(window.report_raw)
+    assert window.outline_button.isHidden()
+    window.report_wrap.click()
+    for source in (window.report_raw, window.summary_json):
+        assert source.lineWrapMode() == QPlainTextEdit.WidgetWidth
+    window.report_tabs.setCurrentWidget(window.report_preview)
+    window._render_report("Short note without headings.")
+    assert outline.count() == 0
+    assert window.outline_button.isHidden()
+    window.close()
+    app.processEvents()
+
+
 def test_settings_filter_hides_non_matching_groups(tmp_path):
     window, app = _window(tmp_path)
     tabs = window.settings_tabs
@@ -223,6 +308,122 @@ def test_nav_badge_tracks_untriaged_findings(tmp_path):
     for f in window.current_findings:
         window._set_finding_verdict(f, "true_positive", refilter=True)
     assert badge.text() == ""
+    window.close()
+    app.processEvents()
+
+
+def test_gui_graph_panels_filter_reset_and_cached_fit(tmp_path, monkeypatch):
+    window, app = _window(tmp_path)
+    window.current_assets = {"nodes": [], "edges": []}
+    window.refresh_graph()
+    canvas = window.graph_view
+    assert canvas.placeholder.title.text() == "No graph data"
+    assert not window.fit_graph_button.isEnabled()
+    assert window.graph_filters.isHidden()
+    assert window.graph_splitter.widget(1).isHidden()
+    window.graph_filters_button.click()
+    window.graph_brief_button.click()
+    assert not window.graph_filters.isHidden()
+    assert not window.graph_splitter.widget(1).isHidden()
+
+    renders = []
+    monkeypatch.setattr(canvas, "setHtml", lambda document, url: renders.append(document))
+    window.current_assets = {
+        "nodes": [{"key": "studio:1", "type": "studio", "value": "Editorial", "attrs": {}}],
+        "edges": [],
+    }
+    window.refresh_graph()
+    assert window.graph_summary.text().split() == "1 entity 0 relations 1 component".split()
+    assert window.fit_graph_button.isEnabled()
+    window.fit_graph_button.click()
+    window.graph_labels_check.click()
+    window.graph_edges_check.click()
+    assert canvas._layers == {"labels": False, "relations": False}
+    window.refresh_graph()
+    assert len(renders) == 1
+
+    window.graph_type_filter.setCurrentIndex(1)
+    assert window.graph_filters_button.text() == "Filters (1)"
+    window.graph_search.setText("unmatched")
+    window.refresh_graph()
+    assert canvas.placeholder.title.text() == "No matching entities"
+    assert not window.fit_graph_button.isEnabled()
+    window._reset_graph_filters()
+    assert not window._graph_filter_timer.isActive()
+    assert window.graph_search.text() == ""
+    assert window.graph_filters_button.text() == "Filters"
+    assert window.fit_graph_button.isEnabled()
+    window.close()
+    app.processEvents()
+
+
+def test_saved_review_overview_and_compact_navigation(tmp_path):
+    window, app = _window(tmp_path)
+    window.load_results()
+    window.show_screen(window._screen_index("overview"))
+    window.resize(1100, 720)
+    window.show()
+    app.processEvents()
+    assert window._sidebar_compact
+    assert window.graph_view._browser is None
+    overview = window.overview
+    assert overview.ring.label.text() == "—"
+    window._load_findings([_finding("one"), _finding("two", severity="unknown")])
+    assert overview.bars["High"][1].value() == 1
+    assert overview.bars["Other"][1].value() == 1
+    assert overview.ring.label.text() == "0%"
+    overview.links["triage"].click()
+    window._set_finding_verdict(window.current_findings[0], "false_positive")
+    window.finding_search.setText("no matches")
+    window.show_screen(window._screen_index("overview"))
+    assert overview.ring.label.text() == "50%"
+    assert overview.reviewed.text() == "1 of 2 reviewed"
+    overview.links["data"].click()
+    assert window.data_tabs.currentWidget() is window.evidence_page
+    window.sidebar_toggle.click()
+    assert not window._sidebar_compact
+    window.close()
+    app.processEvents()
+
+
+def test_report_search_wraps_in_current_document(tmp_path):
+    window, app = _window(tmp_path)
+    window.show_screen(window._screen_index("report"))
+    window._render_report("# Summary\n\nRecord one and record two")
+    window.report_search.setText("record")
+    editor = window.report_preview
+    first = editor.textCursor().position()
+    assert editor.textCursor().selectedText() == "Record"
+    window._find_in_report()
+    assert editor.textCursor().position() > first
+    window._find_in_report()
+    assert editor.textCursor().position() == first
+    window._find_in_report(backwards=True)
+    assert editor.textCursor().position() > first
+    window.summary_json.setPlainText("{}")
+    window.report_tabs.setCurrentWidget(window.summary_json)
+    assert window.search_feedback.text() == "No matches"
+    window.report_search.clear()
+    assert window.search_feedback.text() == ""
+    window.close()
+    app.processEvents()
+
+
+def test_review_selection_cannot_move_to_unrelated_filtered_row(tmp_path):
+    window, app = _window(tmp_path)
+    window._load_findings([_finding("a", title="<b>Literal</b>"), _finding("b", title="Different")])
+    window.findings_table.selectRow(0)
+    assert "<b>Literal</b>" in window.finding_detail.toPlainText()
+    window.finding_search.setText("Different")
+    assert window._selected_findings() == []
+    assert window._selected_finding() is None
+    assert window.finding_detail.toPlainText() == ""
+    window._reset_finding_filters()
+    assert window.findings_table.rowCount() == 2
+    category = next(item for item in window.column_menu.actions() if item.text() == "Category")
+    assert window.findings_table.isColumnHidden(6)
+    category.trigger()
+    assert not window.findings_table.isColumnHidden(6)
     window.close()
     app.processEvents()
 

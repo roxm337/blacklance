@@ -165,7 +165,9 @@ def test_tenth_screen_gets_ctrl_0_not_a_duplicate_shortcut():
     assert MainWindow._screen_shortcut(9) == "Ctrl+0"
     app = QApplication.instance() or QApplication([])
     window = MainWindow()
-    assert len(window.SCREEN_DEFS) == 10
+    shortcuts = [window._screen_shortcut(i) for i in range(len(window.SCREEN_DEFS))]
+    assert len(set(shortcuts)) == len(shortcuts)
+    assert window._screen_shortcut(window._screen_index("overview")) == "Ctrl+Home"
     assert "Ctrl+0" in window.nav_buttons[9].toolTip()
     window.close()
     app.processEvents()

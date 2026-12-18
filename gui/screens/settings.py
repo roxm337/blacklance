@@ -4,6 +4,7 @@ Mixin for gui.app.MainWindow; see that class for composition.
 """
 from __future__ import annotations
 
+from gui.workspace import EmptyPanel, page_search
 from gui._shared import *  # noqa: F401,F403
 
 
@@ -11,11 +12,20 @@ class SettingsScreenMixin:
 
     def _build_settings_panel(self) -> QWidget:
         panel = QWidget()
+        panel.setObjectName("screenSettings")
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
+        toolbar = QHBoxLayout()
+        self.settings_search = page_search(panel, "Find a section or tab by name")
+        toolbar.addWidget(self.settings_search, 1)
+        self.settings_count = QLabel()
+        self.settings_count.setObjectName("recordCount")
+        toolbar.addWidget(self.settings_count)
+        layout.addLayout(toolbar)
         settings_tabs = QTabWidget()
+        settings_tabs.setObjectName("screenTabs")
         settings_tabs.setDocumentMode(True)
         settings_tabs.tabBar().setUsesScrollButtons(True)
         # Fusion draws CE_TabBarBase with the light palette — a stray white
@@ -26,37 +36,61 @@ class SettingsScreenMixin:
         settings_tabs.addTab(self._build_scanner_settings_tab(), "Scanner")
         settings_tabs.addTab(self._build_actions_settings_tab(), "Actions")
         settings_tabs.addTab(self._build_tools_settings_tab(), "Tools")
-        settings_tabs.addTab(self._build_keys_settings_tab(), "API Keys")
+        keys = QScrollArea()
+        keys.setWidgetResizable(True)
+        keys.setWidget(self._build_keys_settings_tab())
+        settings_tabs.addTab(keys, "API Keys")
         settings_tabs.addTab(self._build_raw_config_tab(), "Raw YAML")
-        layout.addWidget(settings_tabs, 1)
-
-        # Filter: the Scanner/Actions tabs are long; typing narrows the
-        # group boxes across every tab by title so options stay reachable.
-        self.settings_search = QLineEdit()
-        self.settings_search.setPlaceholderText(
-            "Filter settings by section name (e.g. proxy, retries, keys)"
-        )
-        self.settings_search.setClearButtonEnabled(True)
+        self.settings_tabs = settings_tabs
+        self.settings_content = QStackedWidget()
+        self.settings_content.addWidget(settings_tabs)
+        self.settings_empty = EmptyPanel("search", "Clear search", self.settings_search.clear)
+        self.settings_empty.title.setText("No matching settings")
+        self.settings_empty.caption.setText("Search for a tab or section title, such as Runtime or Provider.")
+        self.settings_content.addWidget(self.settings_empty)
+        layout.addWidget(self.settings_content, 1)
+        self._settings_previous_tab = None
+        for form in settings_tabs.findChildren(QFormLayout):
+            form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            form.setHorizontalSpacing(22)
+            form.setVerticalSpacing(10)
+        for table in (self.keys_table, self.actions_table, self.tools_table):
+            table.setShowGrid(False)
+            table.setAlternatingRowColors(True)
+            table.verticalHeader().hide()
+            table.verticalHeader().setDefaultSectionSize(35)
+            table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+            table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.settings_search.textChanged.connect(
             lambda text: self._apply_settings_filter(settings_tabs, text)
         )
-        layout.addWidget(self.settings_search)
-        self.settings_tabs = settings_tabs
+        self._apply_settings_filter(settings_tabs, "")
         return panel
 
-    @staticmethod
-    def _apply_settings_filter(tabs: QTabWidget, query: str):
-        """Show only group boxes whose title matches `query` (case-insensitive)."""
-        needle = (query or "").strip().lower()
+    def _apply_settings_filter(self, tabs: QTabWidget, query: str):
+        """Search titles only. Entered values and raw config never enter the index."""
+        needle = query.strip().casefold()
+        if needle and self._settings_previous_tab is None:
+            self._settings_previous_tab = tabs.currentIndex()
+        matches = []
         for index in range(tabs.count()):
-            page = tabs.widget(index)
-            visible = 0
-            for box in page.findChildren(QGroupBox):
-                match = not needle or needle in box.title().lower()
+            whole_tab = needle in tabs.tabText(index).casefold()
+            visible = whole_tab
+            for box in tabs.widget(index).findChildren(QGroupBox):
+                match = whole_tab or needle in box.title().casefold()
                 box.setVisible(match)
-                if match:
-                    visible += 1
-            tabs.setTabVisible(index, bool(visible) or not needle)
+                visible |= match
+            tabs.setTabVisible(index, visible)
+            if visible:
+                matches.append(index)
+        if not needle and self._settings_previous_tab is not None:
+            tabs.setCurrentIndex(self._settings_previous_tab)
+            self._settings_previous_tab = None
+        elif matches and tabs.currentIndex() not in matches:
+            tabs.setCurrentIndex(matches[0])
+        self.settings_content.setCurrentWidget(tabs if matches else self.settings_empty)
+        total = tabs.count()
+        self.settings_count.setText(f"{len(matches)} of {total} tabs" if needle else f"{total} tabs")
 
     def _build_llm_settings_tab(self) -> QWidget:
         tab = QWidget()
@@ -1001,6 +1035,7 @@ class SettingsScreenMixin:
     def _open_raw_settings(self):
         self.show_screen(self._screen_index("settings"))
         if hasattr(self, "settings_tabs"):
+            self.settings_search.clear()
             for index in range(self.settings_tabs.count()):
                 if self.settings_tabs.tabText(index) == "Raw YAML":
                     self.settings_tabs.setCurrentIndex(index)

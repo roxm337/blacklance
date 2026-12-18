@@ -4,6 +4,7 @@ Mixin for gui.app.MainWindow; see that class for composition.
 """
 from __future__ import annotations
 
+from core.evidence_manifest import checked_evidence
 from gui._shared import *  # noqa: F401,F403
 
 
@@ -455,12 +456,10 @@ class SchemaScreenMixin:
         groups: dict[str, dict] = {}
         unreadable = 0
         for item in ordered[: self.MAX_SCHEMA_EVIDENCE_PAYLOADS]:
-            path = base / str(item.get("path") or "")
-            if not path.exists():
-                continue
             try:
-                doc = json.loads(path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+                _, raw = checked_evidence(base, item)
+                doc = json.loads(raw.decode("utf-8"))
+            except (ValueError, OSError, RuntimeError):
                 unreadable += 1
                 continue
             data = doc.get("data") if isinstance(doc, dict) else None
@@ -660,11 +659,7 @@ class SchemaScreenMixin:
         group = self._schema_selected_row()
         if not group or not group.get("evidence_path"):
             return
-        path = self._assessment_dir() / group["evidence_path"]
-        if path.exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-        else:
-            self.statusBar().showMessage("Evidence file is gone", 3000)
+        self._open_indexed_evidence(group["evidence_path"])
 
     def _open_schema_finding(self):
         group = self._schema_selected_row()

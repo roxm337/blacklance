@@ -18,35 +18,45 @@ from gui.screens.orm import OrmScreenMixin
 from gui.screens.report import ReportScreenMixin
 from gui.screens.settings import SettingsScreenMixin
 from gui.common import CommonMixin
+from gui.screens.overview import Overview
+from gui.review import ReviewDialog, VERDICTS, review_verdict
+from gui.workspace import NavigationButton, workspace_icon
 
 
 class MainWindow(RunScreenMixin, TriageScreenMixin, GraphScreenMixin, DataScreenMixin, SchemaScreenMixin, AuthzScreenMixin, CsptScreenMixin, OrmScreenMixin, ReportScreenMixin, SettingsScreenMixin, CommonMixin, QMainWindow):
     SCREEN_DEFS = [
-        ("run", "Run", QStyle.SP_MediaPlay,
+        ("run", "Run",
          "Control room: mission setup, run controls, live log"),
-        ("triage", "Triage", QStyle.SP_DialogApplyButton,
+        ("triage", "Triage",
          "Findings triage: filters, verdicts, detail pane"),
-        ("graph", "Graph", QStyle.SP_ComputerIcon,
+        ("graph", "Graph",
          "Asset graph and attack graph with probe plan"),
-        ("data", "Data", QStyle.SP_DirIcon,
+        ("data", "Data",
          "Assets, modules, evidence and submissions"),
-        ("schema", "Schema", QStyle.SP_DriveNetIcon,
+        ("schema", "Schema",
          "I2 stateful API schema testing: fuzz plan, graded failure tiers, "
          "replay and repro"),
-        ("authz", "Authz", QStyle.SP_DirClosedIcon,
+        ("authz", "Authz",
          "I3 authorization matrix: identity × object cells, canary proofs, "
          "session and sharing checks"),
-        ("cspt", "CSPT", QStyle.SP_FileDialogContentsView,
+        ("cspt", "CSPT",
          "I4 client-side path traversal: inject points, resolved escapes, "
          "impact replays"),
-        ("orm", "ORM Leak", QStyle.SP_DriveHDIcon,
+        ("orm", "ORM Leak",
          "I5 ORM / filter leaks: probe surfaces, cross-identity rows, "
          "seeded-record canaries"),
-        ("report", "Report", QStyle.SP_FileIcon,
+        ("report", "Report",
          "Report, attack plan and summary JSON"),
-        ("settings", "Settings", QStyle.SP_FileDialogDetailedView,
+        ("settings", "Settings",
          "LLM, runtime, scanner, tools and config editor"),
+        ("overview", "Overview", "Review saved assessment records"),
     ]
+    # Keep the original stack indexes and number shortcuts stable.
+    NAV_GROUPS = (
+        ("Workspace", ("overview", "run", "triage", "graph", "data", "report")),
+        ("Analysis", ("schema", "authz", "cspt", "orm")),
+        ("", ("settings",)),
+    )
     # Derived, not hard-coded: inserting a screen above Graph used to silently
     # point the graph auto-refresh at whatever screen moved into that slot.
     SCREEN_GRAPH_INDEX = [index for index, entry in enumerate(SCREEN_DEFS)
@@ -54,7 +64,8 @@ class MainWindow(RunScreenMixin, TriageScreenMixin, GraphScreenMixin, DataScreen
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("OSINT Agent")
+        self.setWindowTitle("BlackLance")
+        self.setWindowIcon(workspace_icon("brand"))
         self._settings = QSettings("osintAgent", "gui")
         self.process: QProcess | None = None
         self.running_report = False
@@ -73,6 +84,8 @@ class MainWindow(RunScreenMixin, TriageScreenMixin, GraphScreenMixin, DataScreen
         self._assessment_context = None
         self._pending_assessment = None
         self._loaded_assessment_path = None
+        self._overview_context = ""
+        self._sidebar_preference = self._settings.value("compactSidebar", False, type=bool)
         self.config_path = ROOT_DIR / "config.yaml"
         self._run_started_at: float | None = None
         # Modules this run will touch: 1 for Single module / module actions,
@@ -123,44 +136,43 @@ class MainWindow(RunScreenMixin, TriageScreenMixin, GraphScreenMixin, DataScreen
 
     def _build_ui(self):
         root = QWidget()
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(10)
+        layout = QHBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._build_nav_rail())
 
-        top_bar = QFrame()
-        top_bar.setObjectName("topBar")
-        header = QHBoxLayout(top_bar)
-        header.setContentsMargins(16, 11, 14, 11)
+        workspace = QVBoxLayout()
+        workspace.setSpacing(18)
+        workspace.setContentsMargins(22, 14, 22, 16)
+        layout.addLayout(workspace, 1)
+        header = QHBoxLayout()
         header.setSpacing(10)
-        title_stack = QVBoxLayout()
-        title = QLabel("RED TEAM OPS CONSOLE")
-        title.setObjectName("title")
-        subtitle = QLabel("OSINT collection, exposure mapping, evidence handling")
-        subtitle.setObjectName("subtitle")
-        title_stack.addWidget(title)
-        title_stack.addWidget(subtitle)
-        header.addLayout(title_stack)
-
+        self.sidebar_toggle = QToolButton()
+        self.sidebar_toggle.setObjectName("sidebarToggle")
+        self.sidebar_toggle.setIcon(workspace_icon("sidebar"))
+        self.sidebar_toggle.setFixedSize(32, 32)
+        self.sidebar_toggle.clicked.connect(self._toggle_sidebar)
+        header.addWidget(self.sidebar_toggle)
+        self.page_title = QLabel()
+        self.page_title.setObjectName("pageTitle")
+        header.addWidget(self.page_title)
+        header.addStretch(1)
         self.config_chip = QLabel(self.config_path.name)
-        self.config_chip.setObjectName("contextChip")
         self.config_chip.setToolTip(str(self.config_path))
         self.output_chip = QLabel(self._display_path(self.output_dir, 3))
-        self.output_chip.setObjectName("contextChip")
         self.output_chip.setToolTip(str(self.output_dir))
-        header.addSpacing(8)
-        header.addWidget(self.config_chip)
-        header.addWidget(self.output_chip)
-        header.addStretch(1)
-
+        for chip in (self.config_chip, self.output_chip):
+            chip.setObjectName("contextChip")
+            chip.setTextFormat(Qt.PlainText)
+            chip.setMinimumWidth(0)
+            chip.setMaximumWidth(215)
+            header.addWidget(chip)
         self.status_label = QLabel("Idle")
         self.status_label.setObjectName("status")
         self.status_label.setProperty("state", "idle")
+        self.status_label.setAlignment(Qt.AlignCenter)
         header.addWidget(self.status_label)
-        layout.addWidget(top_bar)
-
-        body = QHBoxLayout()
-        body.setSpacing(12)
-        body.addWidget(self._build_nav_rail())
+        workspace.addLayout(header)
 
         self.screen_stack = QStackedWidget()
         self.screen_stack.setObjectName("screenStack")
@@ -175,93 +187,123 @@ class MainWindow(RunScreenMixin, TriageScreenMixin, GraphScreenMixin, DataScreen
         self.screen_stack.addWidget(self._build_orm_screen())
         self.screen_stack.addWidget(self._build_report_screen())
         self.screen_stack.addWidget(self._build_settings_panel())
-        body.addWidget(self.screen_stack, 1)
-        layout.addLayout(body, 1)
+        self.overview = Overview()
+        self.overview.navigate.connect(self._open_record)
+        self.overview.summary_button.clicked.connect(self._open_review_summary)
+        self.screen_stack.addWidget(self.overview)
+        workspace.addWidget(self.screen_stack, 1)
 
-        self.status_bar_label = QLabel("")
-        self.status_bar_label.setObjectName("statusBarLabel")
-        self.statusBar().addWidget(self.status_bar_label, 1)
+        self.statusBar()
 
         self.setCentralWidget(root)
         self._build_menu()
 
     def _build_nav_rail(self) -> QWidget:
+        self.nav_scroll = QScrollArea()
+        self.nav_scroll.setObjectName("navRail")
+        self.nav_scroll.setWidgetResizable(True)
+        self.nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         rail = QWidget()
-        rail.setObjectName("navRail")
-        rail.setFixedWidth(84)
-        rail_layout = QVBoxLayout(rail)
-        rail_layout.setContentsMargins(7, 9, 7, 9)
-        rail_layout.setSpacing(5)
+        rail.setObjectName("railContent")
+        column = QVBoxLayout(rail)
+        column.setContentsMargins(10, 14, 10, 12)
+        column.setSpacing(4)
+        brand = QHBoxLayout()
+        brand.setContentsMargins(8, 0, 0, 12)
+        mark = QLabel()
+        mark.setPixmap(workspace_icon("brand").pixmap(28, 28))
+        brand.addWidget(mark)
+        self.wordmark = QLabel("BlackLance")
+        self.wordmark.setObjectName("title")
+        brand.addWidget(self.wordmark, 1)
+        column.addLayout(brand)
         self.nav_group = QButtonGroup(self)
-        self.nav_group.setExclusive(True)
-        self.nav_buttons: list[QToolButton] = []
-        for index, (_key, label, icon, tip) in enumerate(self.SCREEN_DEFS):
-            button = QToolButton()
-            button.setObjectName("navButton")
-            button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-            button.setCheckable(True)
-            button.setAutoRaise(True)
-            button.setIcon(self.style().standardIcon(icon))
-            button.setIconSize(QSize(21, 21))
-            button.setText(label)
+        self.nav_buttons = []
+        self.nav_headings = []
+        for index, (key, label, tip) in enumerate(self.SCREEN_DEFS):
+            button = NavigationButton(key, label)
             button.setToolTip(f"{tip}  ({self._screen_shortcut(index)})")
-            button.setFixedSize(70, 62)
-            button.clicked.connect(lambda _checked=False, i=index: self.show_screen(i))
+            button.setIconSize(QSize(28, 19))
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             self.nav_group.addButton(button, index)
             self.nav_buttons.append(button)
-            rail_layout.addWidget(button)
-            # Count badge, top-right; hidden when zero. Kept as a sibling so
-            # the button's fixed size / text-under-icon layout is untouched.
-            badge = QLabel("", button)
-            badge.setObjectName("navBadge")
-            badge.setAlignment(Qt.AlignCenter)
-            badge.hide()
-            self.nav_badges.append(badge)
-        rail_layout.addStretch(1)
-        if self.nav_buttons:
-            self.nav_buttons[0].setChecked(True)
-        return rail
+            self.nav_badges.append(button.badge)
+        self.nav_group.idClicked.connect(self.show_screen)
+        for name, keys in self.NAV_GROUPS:
+            if name:
+                heading = QLabel(name)
+                heading.setObjectName("navSection")
+                self.nav_headings.append(heading)
+                column.addWidget(heading)
+            else:
+                column.addStretch(1)
+            for key in keys:
+                column.addWidget(self.nav_buttons[self._screen_index(key)])
+        self.nav_scroll.setWidget(rail)
+        return self.nav_scroll
 
-    def show_screen(self, index: int) -> None:
-        """Switch the stacked screen and keep rail, stack and settings in sync."""
-        if not 0 <= index < self.screen_stack.count():
+    def _toggle_sidebar(self):
+        self._sidebar_preference = not self._sidebar_compact
+        if QApplication.platformName() != "offscreen":
+            self._settings.setValue("compactSidebar", self._sidebar_preference)
+        self._set_sidebar(self._sidebar_preference)
+
+    def _set_sidebar(self, compact):
+        if getattr(self, "_sidebar_compact", None) == compact:
             return
-        previous_index = self.screen_stack.currentIndex()
-        self.screen_stack.setCurrentIndex(index)
-        if index < len(self.nav_buttons):
-            self.nav_buttons[index].setChecked(True)
-        self._settings.setValue("screen", index)
-        if previous_index != index and self.isVisible():
-            self._fade_in_screen(self.screen_stack.widget(index))
-
-    def _fade_in_screen(self, page: QWidget) -> None:
-        """Give navigation a short, non-blocking visual handoff."""
-        previous = getattr(self, "_page_animation", None)
-        if previous is not None:
-            previous.stop()
-        effect = QGraphicsOpacityEffect(page)
-        page.setGraphicsEffect(effect)
-        animation = QPropertyAnimation(effect, b"opacity", page)
-        animation.setDuration(150)
-        animation.setStartValue(0.72)
-        animation.setEndValue(1.0)
-        animation.setEasingCurve(QEasingCurve.OutCubic)
-        animation.finished.connect(lambda: page.setGraphicsEffect(None))
-        self._page_animation = animation
-        animation.start()
+        self._sidebar_compact = compact
+        self.nav_scroll.setFixedWidth(74 if compact else 203)
+        self.wordmark.setVisible(not compact)
+        for heading in self.nav_headings:
+            heading.setVisible(not compact)
+        for button in self.nav_buttons:
+            button.setToolButtonStyle(Qt.ToolButtonIconOnly if compact else Qt.ToolButtonTextBesideIcon)
+        tip = "Expand sidebar" if compact else "Collapse sidebar"
+        self.sidebar_toggle.setToolTip(tip)
+        self.sidebar_toggle.setAccessibleName(tip)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._position_nav_badges()
+        narrow = self.width() < 1210
+        if hasattr(self, "sidebar_toggle") and narrow != (event.oldSize().width() < 1210):
+            self._set_sidebar(self._sidebar_preference or narrow)
 
-    def _position_nav_badges(self):
-        # Badges are child labels of the nav buttons; park each one in the
-        # button's top-right corner (offset past the icon). Guarded: a
-        # resize can land while _build_ui is still constructing the rail.
-        buttons = getattr(self, "nav_buttons", [])
-        for button, badge in zip(buttons, getattr(self, "nav_badges", [])):
-            size = button.size()
-            badge.setGeometry(size.width() - 22, 2, 20, 14)
+    def show_screen(self, index: int) -> None:
+        """Switch the stacked screen and keep the location and selection in sync."""
+        if not 0 <= index < self.screen_stack.count():
+            return
+        self.screen_stack.setCurrentIndex(index)
+        button = self.nav_buttons[index]
+        self.page_title.setText(button.accessibleName())
+        button.setChecked(True)
+        self.nav_scroll.ensureWidgetVisible(button, 0, 4)
+        if self.screen_stack.currentWidget() is self.overview:
+            self._refresh_nav_badges()
+        if QApplication.platformName() != "offscreen":
+            self._settings.setValue("screen", index)
+
+    def _open_review_summary(self):
+        selected = self.assessment_combo.currentData()
+        try:
+            store = AssessmentStore(self.output_dir, self.target_input.text())
+            if (not selected or (str(store.root), store.origin) != self._assessment_context
+                    or str(store.directory(selected).resolve()) != self._loaded_assessment_path):
+                raise ValueError("Selection changed")
+        except (OSError, ValueError):
+            self.statusBar().showMessage("Select a saved assessment and let it finish loading.", 4000)
+            return
+        choices = [(self.assessment_combo.itemData(i), self.assessment_combo.itemText(i))
+                   for i in range(self.assessment_combo.count())]
+        dialog = ReviewDialog(self, store, selected, choices)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _open_record(self, key):
+        self.show_screen(self._screen_index(key))
+        if key == "data":
+            self.data_tabs.setCurrentWidget(self.evidence_page)
+        elif key == "report":
+            self.report_tabs.setCurrentWidget(self.report_preview)
 
     @classmethod
     def _screen_index(cls, key: str) -> int:
@@ -271,14 +313,10 @@ class MainWindow(RunScreenMixin, TriageScreenMixin, GraphScreenMixin, DataScreen
                 return index
         return -1
 
-    @staticmethod
-    def _screen_shortcut(index: int) -> str:
-        """Ctrl+1..9 for the first nine screens, Ctrl+0 for the tenth.
-
-        A tenth screen would otherwise ask for "Ctrl+10", which is not one
-        keystroke; wrapping to 0 keeps the rail position and the key in step
-        the way a browser tab strip does.
-        """
+    @classmethod
+    def _screen_shortcut(cls, index: int) -> str:
+        if index == cls._screen_index("overview"):
+            return "Ctrl+Home"
         return f"Ctrl+{(index + 1) % 10}"
 
     def _refresh_nav_badges(self):
@@ -288,15 +326,20 @@ class MainWindow(RunScreenMixin, TriageScreenMixin, GraphScreenMixin, DataScreen
         # Triage (index 1) carries the open-findings count. Verdicts live in
         # the _triage dict; some loaded findings also embed one inline.
         findings = self.current_findings if isinstance(self.current_findings, list) else []
-        triage_count = 0
-        for finding in findings:
-            verdict = self._verdict_of(finding) or str(
-                (finding.get("triage") or {}).get("verdict") or ""
-            )
-            if not verdict or verdict == "untriaged":
-                triage_count += 1
+        triage_count = sum(review_verdict(item, self._triage) not in VERDICTS for item in findings)
         self._set_nav_badge(1, triage_count, "untriaged finding(s)")
-        self._position_nav_badges()
+        if self.screen_stack.currentWidget() is self.overview:
+            saved = bool(self.assessment_combo.currentData())
+            self.overview.summary_button.setEnabled(saved)
+            self.overview.summary_button.setToolTip(
+                "Compare and export saved review counts" if saved else
+                "Select a saved assessment in Run to view its review summary"
+            )
+            self.overview.refresh(
+                self._overview_context, findings, triage_count,
+                len(self.current_evidence.get("items") or []),
+                bool(self.report_path_label.toolTip()), self._read_errors,
+            )
 
     def _set_nav_badge(self, index: int, count: int, noun: str):
         if not 0 <= index < len(self.nav_badges):
@@ -415,7 +458,7 @@ class MainWindow(RunScreenMixin, TriageScreenMixin, GraphScreenMixin, DataScreen
         readable from the taskbar/dock.
         """
         target = self.target_input.text().strip() if hasattr(self, "target_input") else ""
-        title = "OSINT Agent"
+        title = "BlackLance"
         if target:
             title += f" — {target}"
         state_word = {"idle": "Ready", "busy": "Running", "ok": "OK", "error": "Error"}.get(state)

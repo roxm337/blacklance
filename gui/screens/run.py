@@ -43,7 +43,8 @@ class RunScreenMixin:
         panel.setObjectName("sidePanel")
         panel.setMinimumWidth(0)
         layout = QVBoxLayout(panel)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 8, 0)
+        layout.setSpacing(14)
 
         # ── r10xM-mode: one-switch maximum autonomous engagement ──
         # Docker toolchain, deep coverage, unlimited budgets/tokens, and a full
@@ -155,6 +156,7 @@ class RunScreenMixin:
 
         engage_box = QGroupBox("Engagement")
         engage_form = QFormLayout(engage_box)
+        engage_form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         engage_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.pentest_check = QCheckBox("Attack graph + probe plan (--pentest)")
         self.execute_check = QCheckBox("Execute proposed chains (--execute)")
@@ -238,8 +240,10 @@ class RunScreenMixin:
         action_layout.addWidget(self.open_folder_button, 4, 0, 1, 2)
         layout.addWidget(action_box)
 
-        summary_box = QGroupBox("Operational Telemetry")
-        summary_layout = QVBoxLayout(summary_box)
+        summary_box = QGroupBox("Run summary")
+        summary_layout = QGridLayout(summary_box)
+        summary_layout.setVerticalSpacing(12)
+        summary_layout.setHorizontalSpacing(16)
         self.assets_value = QLabel("-")
         self.relations_value = QLabel("-")
         self.findings_value = QLabel("-")
@@ -254,38 +258,45 @@ class RunScreenMixin:
         self.active_value = QLabel("-")
         self.report_value = QLabel("-")
         self.report_value.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.report_value.setTextFormat(Qt.PlainText)
         self.report_value.setWordWrap(True)
         self.report_value.setMinimumWidth(0)
-        metrics_grid = QGridLayout()
-        metric_cards = [
-            ("Assets", self.assets_value, "info"),
-            ("Relations", self.relations_value, "info"),
-            ("Findings", self.findings_value, "warning"),
-            ("Evidence", self.evidence_value, "success"),
-            ("Max Risk", self.max_risk_value, "danger"),
-            ("Crit/High", self.critical_high_value, "danger"),
-            ("Requests", self.requests_value, "info"),
-            ("Complete", self.completed_value, "success"),
-            ("Incomplete", self.incomplete_value, "danger"),
+        metrics = [
+            ("Assets", self.assets_value),
+            ("Relations", self.relations_value),
+            ("Findings", self.findings_value),
+            ("Evidence", self.evidence_value),
+            ("Max risk", self.max_risk_value),
+            ("Critical or high", self.critical_high_value),
+            ("Complete", self.completed_value),
+            ("Incomplete", self.incomplete_value),
+            ("Skipped", self.skipped_value),
+            ("Blocked", self.blocked_value),
+            ("Requests", self.requests_value),
+            ("Active modules", self.active_value),
         ]
-        for index, (label, value_label, tone) in enumerate(metric_cards):
-            metrics_grid.addWidget(self._metric_card(label, value_label, tone), index // 2, index % 2)
-        summary_layout.addLayout(metrics_grid)
-        secondary_layout = QFormLayout()
-        secondary_layout.addRow("Skipped", self.skipped_value)
-        secondary_layout.addRow("Blocked", self.blocked_value)
-        secondary_layout.addRow("Active modules", self.active_value)
-        secondary_layout.addRow("Report", self.report_value)
-        summary_layout.addLayout(secondary_layout)
+        for index, (name, value) in enumerate(metrics):
+            row, column = divmod(index, 2)
+            caption = QLabel(name)
+            caption.setObjectName("runContext")
+            value.setObjectName("summaryValue")
+            value.setAccessibleName(name)
+            summary_layout.addWidget(caption, row, column * 2)
+            summary_layout.addWidget(value, row, column * 2 + 1, Qt.AlignRight)
+        summary_layout.setColumnStretch(0, 1)
+        summary_layout.setColumnStretch(2, 1)
+        report_row = summary_layout.rowCount()
+        summary_layout.addWidget(QLabel("Report"), report_row, 0)
+        summary_layout.addWidget(self.report_value, report_row, 1, 1, 3)
         layout.addWidget(summary_box)
 
         layout.addStretch(1)
         scroll = QScrollArea()
         scroll.setObjectName("sideScroll")
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll.setWidget(panel)
-        scroll.setMinimumWidth(300)
+        scroll.setMinimumWidth(336)
         scroll.setMaximumWidth(460)
         scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
         return scroll
@@ -325,7 +336,7 @@ class RunScreenMixin:
         self._update_operation_context()
 
     def _build_run_screen(self) -> QWidget:
-        """Screen 0: mission setup + live log (was: side panel + ops strip + Log tab)."""
+        """Resizable form and read-only status area."""
         page = QWidget()
         page.setObjectName("screenRun")
         layout = QVBoxLayout(page)
@@ -337,22 +348,12 @@ class RunScreenMixin:
         right.setMinimumWidth(420)
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(10)
+        right_layout.setSpacing(14)
         right_layout.addWidget(self._build_ops_strip())
-
-        log_caption = QLabel("Run log")
-        log_caption.setObjectName("sectionCaption")
-        right_layout.addWidget(log_caption)
-        self.log_output = QPlainTextEdit()
-        self.log_output.setReadOnly(True)
-        self.log_output.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.log_output.setFont(code_font(12))
-        self.log_output.setPlaceholderText(
-            "Output from orchestrator.py appears here once a run starts."
-        )
-        right_layout.addWidget(self.log_output, 1)
+        right_layout.addWidget(self._build_log_panel(), 1)
 
         splitter = QSplitter(Qt.Horizontal)
+        splitter.setObjectName("runSplitter")
         splitter.addWidget(self._build_controls())
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 0)
@@ -363,6 +364,70 @@ class RunScreenMixin:
         self.run_splitter = splitter
         layout.addWidget(splitter, 1)
         return page
+
+    def _build_log_panel(self) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("logPanel")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        toolbar = QHBoxLayout()
+        toolbar.setContentsMargins(16, 10, 14, 10)
+        toolbar.setSpacing(10)
+        title = QLabel("Run log")
+        title.setObjectName("logTitle")
+        toolbar.addWidget(title)
+        self.log_line_count = QLabel()
+        self.log_line_count.setObjectName("runContext")
+        toolbar.addWidget(self.log_line_count)
+        toolbar.addStretch(1)
+        self.wrap_log = QPushButton("Wrap lines")
+        self.wrap_log.setObjectName("wrapLog")
+        self.wrap_log.setCheckable(True)
+        self.wrap_log.setChecked(True)
+        self.wrap_log.setToolTip("Wrap long messages at the edge of the log")
+        toolbar.addWidget(self.wrap_log)
+        layout.addLayout(toolbar)
+
+        self.log_output = QPlainTextEdit()
+        self.log_output.setObjectName("runLog")
+        self.log_output.setAccessibleName("Run log")
+        self.log_output.setReadOnly(True)
+        self.log_output.setFont(code_font(12))
+        self.log_output.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        self.wrap_log.toggled.connect(self._set_log_wrapping)
+        self.log_empty = QLabel("No log output yet", self.log_output.viewport())
+        self.log_empty.setFont(self.font())
+        self.log_empty.setObjectName("emptyLog")
+        self.log_empty.setAlignment(Qt.AlignCenter)
+        self.log_empty.setAttribute(Qt.WA_TransparentForMouseEvents)
+        empty_layout = QVBoxLayout(self.log_output.viewport())
+        empty_layout.addWidget(self.log_empty)
+        self.log_output.textChanged.connect(self._refresh_log_caption)
+        self._refresh_log_caption()
+        layout.addWidget(self.log_output, 1)
+        return panel
+
+    def _set_log_wrapping(self, enabled: bool):
+        mode = QPlainTextEdit.WidgetWidth if enabled else QPlainTextEdit.NoWrap
+        self.log_output.setLineWrapMode(mode)
+
+    def _refresh_log_caption(self):
+        document = self.log_output.document()
+        count = 0 if document.isEmpty() else document.blockCount()
+        self.log_empty.setVisible(count == 0)
+        unit = "line" if count == 1 else "lines"
+        self.log_line_count.setText(f"{count:,} {unit}")
+
+    def _display_progress(self, completed: int, incomplete: int):
+        total = max(self._run_scope_total, 1)
+        progress = min(100, int((completed / total) * 100))
+        suffix = f", {incomplete} incomplete" if incomplete else ""
+        description = f"{completed}/{total} modules complete{suffix}"
+        self.progress_bar.setValue(progress)
+        self.progress_bar.setFormat(description)
+        self.progress_description.setText(description)
+        self.progress_percent.setText(f"{progress}%")
 
     def start_llm_scan(self):
         index = self.mode_combo.findText("LLM")
@@ -554,15 +619,12 @@ class RunScreenMixin:
             self.current_module = module
             stats = module.get("stats", {})
             completed = len(module.get("completed", []))
-            total = max(getattr(self, "_run_scope_total", 0), 1)
-            self.progress_bar.setValue(min(100, int((completed / total) * 100)))
-            suffix = f", {self._incomplete_count(module)} incomplete" \
-                if self._incomplete_count(module) else ""
-            self.progress_bar.setFormat(f"{completed}/{total} modules complete{suffix}")
+            incomplete = self._incomplete_count(module)
+            self._display_progress(completed, incomplete)
             self.completed_value.setText(str(completed))
             self.skipped_value.setText(str(len(module.get("skipped", []))))
             self.blocked_value.setText(str(len(module.get("blocked", []))))
-            self.incomplete_value.setText(str(self._incomplete_count(module)))
+            self.incomplete_value.setText(str(incomplete))
             self.requests_value.setText(str(stats.get("total_requests", "-")))
         # Every 4th tick (~3s) also refresh the data tables, so findings
         # and assets collected mid-run appear live instead of only after
@@ -588,7 +650,7 @@ class RunScreenMixin:
         if isinstance(findings, dict) and isinstance(findings.get("findings"), list):
             self._load_findings(findings["findings"])
             self.findings_value.setText(str(len(findings["findings"])))
-            self._update_risk_metrics(findings["findings"], {})
+            self._update_risk_metrics(findings["findings"])
         if isinstance(assets, dict) and isinstance(assets.get("nodes"), list):
             self._load_assets(assets["nodes"])
             self.current_assets = assets
@@ -598,6 +660,8 @@ class RunScreenMixin:
             self._load_evidence(evidence["items"])
             self.current_evidence = evidence
             self.evidence_value.setText(str(len(evidence["items"])))
+            if self.screen_stack.currentWidget() is self.overview:
+                self.overview.set_evidence_count(len(evidence["items"]))
 
     def _restore_run_buttons(self):
         for control in (self.target_input, self.choose_output_button,
@@ -719,7 +783,8 @@ class RunScreenMixin:
         if mode != "Single module":
             module = "orchestrated chain"
 
-        self.operation_target_label.setText(f"Target: {target or '-'}")
+        self.operation_target_label.setText(target or "No target selected")
+        self.operation_target_label.setToolTip(html_escape(target))
         engagement = ""
         if self._r10xm_enabled():
             mode = "r10xM autonomous"
@@ -730,8 +795,7 @@ class RunScreenMixin:
             engagement = f" | Pentest: {risk}"
         backend = getattr(self, "_tools_backend_mode", "local")
         self.operation_mode_label.setText(
-            f"Mode: {mode} | Module: {module}{engagement} | "
-            f"Backend: {backend} | Config: {self.config_path.name}"
+            f"Mode: {mode}   /   Module: {module}{engagement}   /   Backend: {backend}"
         )
         ready, llm_message = self._llm_status()
         self.llm_status_label.setText(llm_message)
@@ -748,19 +812,11 @@ class RunScreenMixin:
         self.config_chip.setToolTip(str(self.config_path))
         self.output_chip.setText(self._display_path(self.output_dir, 3))
         self.output_chip.setToolTip(str(self.output_dir))
-        self.status_bar_label.setText(
-            f"config: {self.config_path}   ·   output: {self.output_dir}"
-        )
-
         module_state = self.current_module if isinstance(self.current_module, dict) else {}
         completed = len(module_state.get("completed", []))
         skipped = len(module_state.get("skipped", []))
         incomplete = self._incomplete_count(module_state)
-        total = max(getattr(self, "_run_scope_total", 0), 1)
-        progress = min(100, int((completed / total) * 100))
-        self.progress_bar.setValue(progress)
-        suffix = f", {incomplete} incomplete" if incomplete else ""
-        self.progress_bar.setFormat(f"{completed}/{total} modules complete{suffix}")
+        self._display_progress(completed, incomplete)
 
         if self.process and self.process.state() != QProcess.NotRunning:
             return
@@ -773,7 +829,7 @@ class RunScreenMixin:
         edge_count = count_relations(self.current_assets) if isinstance(self.current_assets, dict) else 0
         evidence_count = len(self.current_evidence.get("items", [])) if isinstance(self.current_evidence, dict) else 0
         self.exposure_label.setText(
-            f"Exposure map: {asset_count} assets / {edge_count} relations / {evidence_count} evidence items"
+            f"Assets  {asset_count:,}      Relations  {edge_count:,}      Evidence  {evidence_count:,}"
         )
 
     def _refresh_assessments(self, preferred=None):
@@ -797,9 +853,13 @@ class RunScreenMixin:
         if selected and self.assessment_combo.findData(selected) < 0:
             self.assessment_combo.addItem(f"Pending / unavailable · {selected[:12]}", selected)
         if not self.assessment_combo.count():
-            self.assessment_combo.addItem("No assessment — legacy results are unbound", None)
+            self.assessment_combo.addItem("No assessment selected", None)
         index = self.assessment_combo.findData(selected)
         self.assessment_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.assessment_combo.setToolTip(
+            self.assessment_combo.currentText() if self.assessment_combo.currentData()
+            else "No assessment selected. Legacy results are unbound."
+        )
         self.assessment_combo.blockSignals(blocked)
 
     def _assessment_changed(self, *_args):

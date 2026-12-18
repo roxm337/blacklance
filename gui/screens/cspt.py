@@ -840,11 +840,7 @@ class CsptScreenMixin:
         row = self._cspt_selected_detail_row()
         if not row or not row.get("evidence_path"):
             return
-        path = self._assessment_dir() / row["evidence_path"]
-        if path.exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-        else:
-            self.statusBar().showMessage("Evidence file is gone", 3000)
+        self._open_indexed_evidence(row["evidence_path"])
 
     def _open_cspt_finding(self):
         row = self._cspt_selected_detail_row()

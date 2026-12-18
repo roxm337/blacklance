@@ -4,6 +4,7 @@ Mixin for gui.app.MainWindow; see that class for composition.
 """
 from __future__ import annotations
 
+from core.evidence_manifest import checked_evidence
 from gui._shared import *  # noqa: F401,F403
 
 
@@ -485,12 +486,10 @@ class AuthzScreenMixin:
         reports: list[dict] = []
         unreadable = 0
         for item in relevant[: self.MAX_AUTHZ_REPORTS]:
-            path = base / str(item.get("path") or "")
-            if not path.exists():
-                continue
             try:
-                doc = json.loads(path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+                _, raw = checked_evidence(base, item)
+                doc = json.loads(raw.decode("utf-8"))
+            except (ValueError, OSError, RuntimeError):
                 unreadable += 1
                 continue
             data = doc.get("data") if isinstance(doc, dict) else None
@@ -866,11 +865,7 @@ class AuthzScreenMixin:
         row = self._authz_selected_detail_row()
         if not row or not row.get("evidence_path"):
             return
-        path = self._assessment_dir() / row["evidence_path"]
-        if path.exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-        else:
-            self.statusBar().showMessage("Evidence file is gone", 3000)
+        self._open_indexed_evidence(row["evidence_path"])
 
     def _open_authz_finding(self):
         row = self._authz_selected_detail_row()

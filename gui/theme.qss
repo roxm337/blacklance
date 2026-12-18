@@ -1,5 +1,5 @@
 /* ============================================================================
-   OSINT Agent — quiet operations theme
+   BlackLance desktop
    Tokens (kept in sync with gui/app.py color maps):
      bg          #0a0f14   window
      surface     #111820   panels / group boxes
@@ -33,42 +33,41 @@ QLabel {
     color: #f3f7fa;
     font-size: 19px;
     font-weight: 700;
-    letter-spacing: 1px;
-}
-
-#subtitle {
-    color: #82919e;
-    font-size: 12px;
 }
 
 #sectionCaption {
     color: #93a3b0;
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 1px;
+
 }
 
 /* ── Header context chips ─────────────────────────────────────────────── */
 
-#topBar {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 8px;
-}
-
 #contextChip {
-    color: #a6b4bf;
-    background: #0c1218;
-    border: 1px solid #2a3743;
-    border-radius: 10px;
-    padding: 4px 11px;
-    font-size: 11px;
-    font-weight: 600;
+    color: #9cacc0;
+    padding: 5px 8px;
+    font-size: 12px;
 }
 
-#contextChip:hover {
-    color: #e4ebf0;
-    border-color: #47606c;
+#pageTitle {
+    font-size: 21px;
+    font-weight: 650;
+    color: #edf4ff;
+}
+
+#sidebarToggle {
+    background: transparent;
+    border: 1px solid #2a3948;
+    border-radius: 7px;
+}
+
+#sidebarToggle:hover {
+    background: #182636;
+}
+
+#sidebarToggle:focus {
+    border-color: #66dfc7;
 }
 
 /* ── Status pill (header) — state variants ────────────────────────────── */
@@ -114,38 +113,148 @@ QStatusBar {
     font-size: 11px;
 }
 
-#statusBarLabel {
-    color: #82919e;
-    font-size: 11px;
-}
-
 /* ── Icon nav rail ────────────────────────────────────────────────────── */
 
 #navRail {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 9px;
+    background: #101720;
+    border: 0;
+    border-right: 1px solid #223040;
+}
+
+QScrollArea#navRail QWidget#railContent {
+    background: #101720;
+}
+
+#navSection {
+    color: #8596ad;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 12px 10px 5px;
 }
 
 QToolButton#navButton {
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 7px;
-    color: #94a4b0;
-    padding: 8px 2px 6px 2px;
-    font-size: 10px;
-    font-weight: 700;
+    border-radius: 8px;
+    color: #b2c1d4;
+    padding: 0 10px;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: left;
 }
 
 QToolButton#navButton:hover {
-    background: #18232d;
-    color: #e5ecef;
+    background: #1a2533;
+    color: #eaf1f9;
 }
 
 QToolButton#navButton:checked {
-    background: #14302e;
-    border: 1px solid #267c70;
-    color: #8cebdd;
+    background: #163833;
+    color: #80edd9;
+    font-weight: 600;
+}
+
+QToolButton#navButton:focus {
+    border-color: #70daca;
+}
+
+/* ── Saved assessment overview ────────────────────────────────────────── */
+
+#overviewContext {
+    color: #84e5d2;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+#overviewTitle {
+    color: #f4f8fc;
+    font-size: 32px;
+    font-weight: 700;
+}
+
+#overviewDescription {
+    color: #b2c3d4;
+    font-size: 14px;
+}
+
+#overviewPanel {
+    background: #111a24;
+    border: 1px solid #263443;
+    border-radius: 12px;
+}
+
+#reviewDialog {
+    background: #0b121b;
+}
+
+#reviewColumn {
+    color: #81dfce;
+    font-size: 13px;
+    font-weight: 600;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #293b4c;
+}
+
+#reviewCompletion {
+    min-height: 0;
+    background: #233243;
+    border: 0;
+    border-radius: 3px;
+}
+
+#reviewCompletion::chunk {
+    background: #66dfc7;
+    border-radius: 3px;
+}
+
+#panelTitle {
+    color: #f0f5fb;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+#barLabel, #barValue {
+    color: #d6e3f0;
+    font-size: 14px;
+}
+
+#barValue {
+    font-weight: 600;
+}
+
+#severityBar {
+    min-height: 8px;
+    border: 0;
+    background: #253444;
+    border-radius: 4px;
+    padding: 0;
+}
+
+#severityBar::chunk { background: #9eafc2; border-radius: 4px; }
+#severityBar[severity="Critical"]::chunk { background: #ff788b; }
+#severityBar[severity="High"]::chunk { background: #ffa47e; }
+#severityBar[severity="Medium"]::chunk { background: #ecc277; }
+#severityBar[severity="Low"]::chunk { background: #77b9f4; }
+#severityBar[severity="Info"]::chunk { background: #9a9fdf; }
+
+#ringNumber {
+    color: #f0f5fb;
+    font-size: 28px;
+    font-weight: 700;
+}
+
+#overviewLink {
+    border: 1px solid #324455;
+    background: #182635;
+    padding: 6px 14px;
+    font-size: 12px;
+    border-radius: 7px;
+    color: #d0deed;
+}
+
+#overviewLink:hover, #overviewLink:focus {
+    color: #8fefe0;
+    border-color: #4db39e;
 }
 
 /* ── Screens & stacking ───────────────────────────────────────────────── */
@@ -221,19 +330,125 @@ QGroupBox::title {
     font-size: 11px;
 }
 
-/* ── Ops strip + metrics ──────────────────────────────────────────────── */
+/* ── Run workspace ───────────────────────────────────────────────────── */
 
-#opsStrip {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-left: 3px solid #35c7b1;
-    border-radius: 7px;
+#screenRun #sideScroll, #screenRun #sidePanel {
+    background: transparent;
+    border: 0;
+}
+
+#screenRun #sideScroll QScrollBar:vertical {
+    background: transparent;
+    width: 7px;
+}
+
+#runSplitter::handle:horizontal {
+    width: 12px;
+    background: transparent;
+}
+
+#runSplitter::handle:horizontal:hover {
+    background: #263443;
+    border-radius: 6px;
+}
+
+#screenRun QGroupBox {
+    margin-top: 0;
+    border-radius: 10px;
+    padding: 35px 8px 8px;
+    font-size: 15px;
+}
+
+#screenRun QGroupBox::title {
+    subcontrol-origin: padding;
+    subcontrol-position: top left;
+    top: 13px;
+    left: 17px;
+    padding: 0;
+}
+
+#opsStrip, #logPanel {
+    background: #111a24;
+    border: 1px solid #263443;
+    border-radius: 11px;
 }
 
 #opsPrimary {
     color: #f3f7fa;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+#runContext {
+    font-size: 12px;
+    color: #a2b3c8;
+}
+
+#summaryValue {
+    color: #e6edf7;
+    font-weight: 600;
+    font-size: 14px;
+}
+
+#progressDescription, #progressPercent {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#progressPercent {
+    color: #80edd9;
+}
+
+#runProgress {
+    background: #263648;
+    border: 0;
+    border-radius: 3px;
+    min-height: 7px;
+}
+
+#runProgress::chunk {
+    background: #60d7be;
+    border-radius: 3px;
+}
+
+#logTitle {
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 600;
+    color: #f0f5fb;
+}
+
+#wrapLog {
+    background: transparent;
+    border: 1px solid #35465a;
+    color: #b6c9dc;
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+#wrapLog:checked {
+    background: #163833;
+    border-color: #286758;
+    color: #80edd9;
+}
+
+#wrapLog:hover, #wrapLog:focus {
+    border-color: #70daca;
+}
+
+#runLog {
+    background: #0d141c;
+    border: 0;
+    border-top: 1px solid #263443;
+    border-radius: 0;
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+    padding: 12px;
+    color: #ccdbe9;
+}
+
+#emptyLog {
+    color: #92a7c0;
+    font-size: 14px;
 }
 
 #opsSecondary {
@@ -244,9 +459,9 @@ QGroupBox::title {
 /* Ops badge — same state language as the header pill. */
 
 #opsState {
-    padding: 7px 12px;
-    border-radius: 5px;
-    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 7px;
+    font-weight: 600;
     font-size: 12px;
 }
 
@@ -365,6 +580,18 @@ QComboBox QAbstractItemView::item {
     min-width: 120px;
 }
 
+QComboBox::down-arrow, QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {
+    image: url(blui:down.svg);
+    width: 11px;
+    height: 8px;
+}
+
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+    image: url(blui:up.svg);
+    width: 11px;
+    height: 8px;
+}
+
 QSpinBox::up-button, QDoubleSpinBox::up-button {
     subcontrol-origin: border;
     subcontrol-position: top right;
@@ -417,12 +644,11 @@ QHeaderView {
 QHeaderView::section {
     background: #151e27;
     border: 0;
-    border-right: 1px solid #26364c;
-    border-bottom: 1px solid #26364c;
-    color: #a6b4bf;
-    padding: 8px 7px;
-    font-weight: 700;
-    font-size: 11px;
+    border-bottom: 1px solid #263749;
+    color: #b2c2d6;
+    padding: 9px 6px;
+    font-weight: 600;
+    font-size: 12px;
 }
 
 QHeaderView::section:hover {
@@ -520,24 +746,24 @@ QPushButton:disabled {
     color: #5b6a80;
 }
 
-QPushButton:default {
+QPushButton:focus, QPushButton:default {
     border-color: #35c7b1;
 }
 
 #btnPrimary {
-    background: #229c8b;
-    border-color: #35c7b1;
-    color: #f5fffd;
+    background: #65dfc7;
+    border-color: #65dfc7;
+    color: #092622;
     font-weight: 700;
 }
 
 #btnPrimary:hover:!disabled {
-    background: #2db6a3;
+    background: #8deada;
     border-color: #71e1d1;
 }
 
 #btnPrimary:pressed:!disabled {
-    background: #1b7469;
+    background: #45c0ab;
 }
 
 #btnPrimary:disabled {
@@ -606,7 +832,7 @@ QDialogButtonBox QPushButton:default {
 }
 
 QDialogButtonBox QPushButton:default:hover:!disabled {
-    background: #2db6a3;
+    background: #1b7469;
 }
 
 /* ── Verdict chip (triage detail) ─────────────────────────────────────── */
@@ -678,9 +904,9 @@ QTabBar {
 }
 
 QTabBar::tab {
-    background: #111820;
+    background: transparent;
     color: #a6b4bf;
-    border: 1px solid #26364c;
+    border: 0;
     border-bottom: 2px solid transparent;
     padding: 8px 16px;
     min-width: 70px;
@@ -688,10 +914,9 @@ QTabBar::tab {
 }
 
 QTabBar::tab:selected {
-    background: #151e27;
-    color: #f3f7fa;
-    border-color: #26364c;
-    border-bottom: 2px solid #35c7b1;
+    background: #142524;
+    color: #80edd9;
+    border-bottom: 2px solid #59d9c3;
     font-weight: 700;
 }
 
@@ -836,24 +1061,204 @@ QToolTip {
 /* ── Nav rail count badges ────────────────────────────────────────────── */
 
 QLabel#navBadge {
-    background: #d1495b;
-    color: #ffffff;
-    border-radius: 7px;
-    font-size: 9px;
-    font-weight: 800;
-    min-width: 14px;
-    max-width: 20px;
-    padding: 0 2px;
+    background: #264953;
+    color: #b8fbf4;
+    border-radius: 8px;
+    font-size: 10px;
+    font-weight: 700;
 }
 
 /* ── Severity chips (triage filter row) ───────────────────────────────── */
 
+#screenTriage QPushButton {
+    padding: 7px 10px;
+}
+
+#screenTriage QPushButton:disabled {
+    color: #778496;
+    border-color: #223040;
+    background: #101720;
+}
+
+#emptyFindings {
+    color: #a3b3c8;
+    font-size: 14px;
+    padding: 16px;
+}
+
+/* Saved records, document reader and preferences */
+#screenTabs::pane {
+    background: #101821;
+    border: 1px solid #263442;
+    border-radius: 9px;
+}
+
+#screenTabs QTabBar::tab {
+    padding: 10px 15px;
+    margin-bottom: 7px;
+    min-width: 54px;
+}
+
+#pageSearch {
+    min-height: 20px;
+    padding: 6px 9px;
+    border-radius: 7px;
+}
+
+#viewSwitch:checked {
+    background: #143530;
+    color: #8bead7;
+    border-color: #2e6c61;
+}
+
+#viewSwitch:hover:enabled, #viewSwitch:focus {
+    border-color: #62cfbb;
+}
+
+#recordCount {
+    color: #b5c6d6;
+    padding: 4px 10px;
+    font-weight: 600;
+}
+
+#recordSplit::handle:horizontal {
+    width: 4px;
+    background: #253443;
+}
+
+#recordSplit::handle:hover {
+    background: #6bd9c5;
+}
+
+#matchMeter, #readingProgress {
+    background: #1b2936;
+    min-height: 0px;
+    border: none;
+    border-radius: 1px;
+    padding: 0;
+}
+
+#matchMeter::chunk, #readingProgress::chunk {
+    background: #63d7c1;
+    border-radius: 1px;
+}
+
+#emptyHeading {
+    font-size: 18px;
+    font-weight: 600;
+    color: #e3edf5;
+}
+
+#emptyCaption {
+    color: #a7b8ca;
+    padding-bottom: 6px;
+}
+
+#recordsTable, #screenSettings QTableWidget {
+    padding: 0;
+    border: 1px solid #243342;
+    background: #0d151e;
+    alternate-background-color: #101b25;
+}
+
+#recordsTable::item {
+    padding: 3px 7px;
+    border-bottom: 1px solid #1a2733;
+}
+
+#recordsTable::item:selected {
+    background: #143733;
+    color: #ecfffa;
+    border-bottom-color: #225249;
+}
+
+#recordDetails, #outlinePanel {
+    background: #121e2a;
+    border: 1px solid #273647;
+    border-radius: 8px;
+}
+
+#outlineTitle {
+    font-size: 14px;
+    font-weight: 600;
+    color: #e3eef7;
+    padding-bottom: 6px;
+}
+
+#outlineTitle { padding-left: 9px; }
+
+#reportOutline {
+    background: transparent;
+    border: none;
+    outline: 0;
+}
+
+#reportOutline::item {
+    color: #c1d1e1;
+    padding: 9px 7px;
+    border-radius: 5px;
+}
+
+#reportOutline::item:hover { background: #203244; }
+
+#reportOutline::item:selected {
+    color: #93f2df;
+    background: #193c3a;
+}
+
+#screenReport QTextEdit {
+    font-size: 15px;
+    background: #111a24;
+    border: 0;
+    border-radius: 8px;
+}
+
+#screenReport QPlainTextEdit {
+    padding: 15px;
+    border: 0;
+}
+
+#screenSettings QGroupBox {
+    margin-top: 0;
+    padding: 32px 14px 12px;
+    border: 1px solid #293846;
+    border-radius: 9px;
+    background: #131e29;
+}
+
+#screenSettings QGroupBox::title {
+    subcontrol-origin: padding;
+    subcontrol-position: top left;
+    left: 14px;
+    top: 11px;
+    padding: 0;
+    color: #89e1d0;
+    background: transparent;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+#screenSettings QLineEdit, #screenSettings QComboBox,
+#screenSettings QSpinBox, #screenSettings QDoubleSpinBox {
+    border-radius: 6px;
+    min-height: 18px;
+}
+
+#findingsTable::item {
+    border-bottom: 0;
+    padding: 5px 8px;
+}
+
+#findingDetail {
+    border-radius: 6px;
+}
+
 QLabel#severityChip {
     background: #111820;
     border: 1px solid #32404d;
-    border-radius: 10px;
+    border-radius: 5px;
     color: #c7d2e0;
-    padding: 4px 12px;
+    padding: 4px 9px;
     font-size: 11px;
     font-weight: 700;
 }
@@ -899,79 +1304,144 @@ QPushButton:focus, QToolButton:focus, QCheckBox:focus, QRadioButton:focus {
     background: #151f27;
 }
 
-/* ── Intelligence graph workspace ────────────────────────────────────── */
+/* ── Graph workspace ─────────────────────────────────────────────────── */
 
-#graphToolbar {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 7px;
+#graphTabs::pane {
+    background: #101923;
+    border: 1px solid #243244;
+    border-radius: 10px;
+}
+
+#graphTabs QTabBar::tab {
+    padding: 10px 18px;
+    margin-bottom: 8px;
+}
+
+#screenGraph #graphToolbar {
+    background: #101923;
+    border: 0;
 }
 
 #graphSummary {
-    color: #e8f0f4;
+    color: #c5d3e2;
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
 }
 
 #graphLegend {
-    color: #93a3b0;
-    font-size: 11px;
+    color: #9daec1;
+    font-size: 12px;
 }
 
-QLineEdit#graphSearch, QComboBox#graphFilter {
-    min-height: 22px;
+#graphSearch {
+    min-height: 20px;
     padding: 6px 9px;
-}
-
-QLineEdit#graphSearch {
-    border-left: 2px solid #35c7b1;
-}
-
-#graphBriefScroll {
-    background: #0c1218;
-    border: 1px solid #25313c;
     border-radius: 7px;
 }
 
-#graphBrief {
-    background: #0f161d;
+#graphToggle:checked {
+    background: #163833;
+    color: #8bedd7;
+    border-color: #286758;
+}
+
+#graphToggle:hover, #graphToggle:focus {
+    border-color: #69dfc7;
+}
+
+#graphEmptyTitle {
+    font-size: 18px;
+    color: #e3edf6;
+    font-weight: 600;
+}
+
+#graphEmptyCaption {
+    font-size: 13px;
+    color: #a2b3c8;
+}
+
+#graphBriefScroll, #graphBrief {
+    background: #111c28;
+    border: 0;
 }
 
 #graphBriefTitle {
-    color: #70daca;
-    font-size: 15px;
-    font-weight: 700;
+    color: #f2f6fc;
+    font-size: 16px;
+    font-weight: 600;
     padding-bottom: 6px;
 }
 
 #graphBriefText {
-    color: #d8e2ea;
-    font-size: 12px;
+    color: #bdcbda;
+    font-size: 13px;
 }
 
 #graphSplitter::handle {
-    background: #25313c;
+    background: #263443;
     width: 3px;
 }
 
 #graphSplitter::handle:hover {
-    background: #35c7b1;
+    background: #66dfc7;
 }
 
-/* ── I2 stateful API schema screen ───────────────────────────────────── */
-
-#schemaStrip {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 8px;
+/* Shared typography and surfaces on the four analysis pages. */
+#schemaStrip, #authzStrip, #csptStrip, #ormStrip,
+#schemaDetail, #authzDetail, #csptDetail, #ormDetail {
+    background: #111c27;
+    border: 1px solid #29394a;
+    border-radius: 9px;
 }
 
-#schemaCaption {
-    color: #70daca;
+#schemaCaption, #authzCaption, #csptCaption, #ormCaption {
+    color: #86e3d2;
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 1px;
 }
+
+#schemaResults, #authzResults, #csptResults, #ormResults,
+#authzViews, #csptViews, #ormViews {
+    background: transparent;
+}
+
+#schemaResults QTableWidget, #authzResults QTableWidget,
+#csptResults QTableWidget, #ormResults QTableWidget {
+    background: #0d151e;
+    alternate-background-color: #101b25;
+    gridline-color: #1e2b38;
+    border: 1px solid #273746;
+    border-radius: 7px;
+    padding: 2px;
+}
+
+#schemaDetailTitle, #authzDetailTitle, #csptDetailTitle, #ormDetailTitle {
+    color: #e4eff9;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#schemaDetailBody, #authzDetailBody, #csptDetailBody, #ormDetailBody {
+    background: #0d151e;
+    border: 1px solid #253546;
+    border-radius: 7px;
+    color: #cedce8;
+    padding: 9px;
+}
+
+#schemaSplitter::handle, #authzSplitter::handle,
+#csptSplitter::handle, #ormSplitter::handle {
+    background: #263746;
+    width: 4px;
+}
+
+#schemaSplitter::handle:hover, #authzSplitter::handle:hover,
+#csptSplitter::handle:hover, #ormSplitter::handle:hover {
+    background: #66dac3;
+}
+
+/* ── I2 stateful API schema screen ───────────────────────────────────── */
 
 /* Module gate pill: the same four states as the header pill, so "enabled"
    can never be mistaken for "ran" or "proved". */
@@ -1045,52 +1515,7 @@ QLineEdit#graphSearch {
     border: 1px solid #854d0e;
 }
 
-#schemaResults {
-    background: transparent;
-}
-
-#schemaDetail {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 7px;
-}
-
-#schemaDetailTitle {
-    color: #f3f7fa;
-    font-size: 13px;
-    font-weight: 700;
-}
-
-#schemaDetailBody {
-    background: #0c1218;
-    border: 1px solid #25313c;
-    border-radius: 5px;
-    color: #d8e2ea;
-}
-
-#schemaSplitter::handle {
-    background: #25313c;
-    width: 3px;
-}
-
-#schemaSplitter::handle:hover {
-    background: #35c7b1;
-}
-
 /* ── I3 authorization matrix screen ─────────────────────────────── */
-
-#authzStrip {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 8px;
-}
-
-#authzCaption {
-    color: #35c7b1;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 1px;
-}
 
 #authzState {
     color: #93a3b0;
@@ -1153,56 +1578,7 @@ QLineEdit#graphSearch {
     border: 1px solid #854d0e;
 }
 
-#authzResults {
-    background: transparent;
-}
-
-#authzViews {
-    background: transparent;
-}
-
-#authzDetail {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 7px;
-}
-
-#authzDetailTitle {
-    color: #f3f7fa;
-    font-size: 13px;
-    font-weight: 700;
-}
-
-#authzDetailBody {
-    background: #0c1218;
-    border: 1px solid #25313c;
-    border-radius: 5px;
-    color: #d8e2ea;
-}
-
-#authzSplitter::handle {
-    background: #25313c;
-    width: 3px;
-}
-
-#authzSplitter::handle:hover {
-    background: #35c7b1;
-}
-
 /* ── I4 client-side path traversal screen ───────────────────────── */
-
-#csptStrip {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 8px;
-}
-
-#csptCaption {
-    color: #35c7b1;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 1px;
-}
 
 #csptState {
     color: #93a3b0;
@@ -1265,56 +1641,7 @@ QLineEdit#graphSearch {
     border: 1px solid #854d0e;
 }
 
-#csptResults {
-    background: transparent;
-}
-
-#csptViews {
-    background: transparent;
-}
-
-#csptDetail {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 7px;
-}
-
-#csptDetailTitle {
-    color: #f3f7fa;
-    font-size: 13px;
-    font-weight: 700;
-}
-
-#csptDetailBody {
-    background: #0c1218;
-    border: 1px solid #25313c;
-    border-radius: 5px;
-    color: #d8e2ea;
-}
-
-#csptSplitter::handle {
-    background: #25313c;
-    width: 3px;
-}
-
-#csptSplitter::handle:hover {
-    background: #35c7b1;
-}
-
 /* ── I5 ORM / filter leak screen ────────────────────────────────── */
-
-#ormStrip {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 8px;
-}
-
-#ormCaption {
-    color: #35c7b1;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 1px;
-}
 
 #ormState {
     color: #93a3b0;
@@ -1379,14 +1706,6 @@ QLineEdit#graphSearch {
     border: 1px solid #854d0e;
 }
 
-#ormResults {
-    background: transparent;
-}
-
-#ormViews {
-    background: transparent;
-}
-
 #ormIdentity {
     background: #0c1218;
     border: 1px solid #25313c;
@@ -1397,32 +1716,4 @@ QLineEdit#graphSearch {
 
 #ormIdentity:focus {
     border-color: #35c7b1;
-}
-
-#ormDetail {
-    background: #111820;
-    border: 1px solid #25313c;
-    border-radius: 7px;
-}
-
-#ormDetailTitle {
-    color: #f3f7fa;
-    font-size: 13px;
-    font-weight: 700;
-}
-
-#ormDetailBody {
-    background: #0c1218;
-    border: 1px solid #25313c;
-    border-radius: 5px;
-    color: #d8e2ea;
-}
-
-#ormSplitter::handle {
-    background: #25313c;
-    width: 3px;
-}
-
-#ormSplitter::handle:hover {
-    background: #35c7b1;
 }
