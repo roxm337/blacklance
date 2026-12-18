@@ -1,21 +1,21 @@
 {
   "summary": {
-    "generated_at": "2026-12-18T12:07:20.486299+00:00",
-    "cases": 23,
+    "generated_at": "2026-12-18T13:25:34.234747+00:00",
+    "cases": 25,
     "detection": {
-      "cases": 20,
-      "expected_positive": 9,
-      "predicted_positive": 9,
-      "true_positive": 9,
+      "cases": 22,
+      "expected_positive": 10,
+      "predicted_positive": 10,
+      "true_positive": 10,
       "false_positive": 0,
       "false_negative": 0,
-      "true_negative": 11,
+      "true_negative": 12,
       "precision": 1.0,
       "recall": 1.0
     },
     "request_cost": {
-      "total": 1406,
-      "mean": 61.13,
+      "total": 1414,
+      "mean": 56.56,
       "max": 453
     },
     "cleanup": {
@@ -51,6 +51,17 @@
         "recall": 1.0,
         "requests_total": 26,
         "requests_mean": 13.0
+      },
+      "auth.jwt.none_alg": {
+        "cases": 2,
+        "true_positive": 1,
+        "false_positive": 0,
+        "false_negative": 0,
+        "true_negative": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "requests_total": 8,
+        "requests_mean": 4.0
       },
       "auth_harness": {
         "cases": 1,
@@ -190,7 +201,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 588.62,
+      "duration_ms": 624.24,
       "status": "done",
       "notes": ""
     },
@@ -208,7 +219,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 91.76,
+      "duration_ms": 93.67,
       "status": "done",
       "notes": ""
     },
@@ -226,7 +237,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 1029.86,
+      "duration_ms": 959.36,
       "status": "done",
       "notes": ""
     },
@@ -244,8 +255,44 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 1072.5,
+      "duration_ms": 968.26,
       "status": "done",
+      "notes": ""
+    },
+    {
+      "case": "causal_lab_vuln",
+      "capability": "auth.jwt.none_alg",
+      "kind": "vulnerable",
+      "expected_prove": true,
+      "proof_count": 1,
+      "candidate_count": 0,
+      "requests": 4,
+      "cleanup_required": 0,
+      "cleanup_outstanding": 0,
+      "cleanup_verified": true,
+      "timed_out": false,
+      "cancelled": false,
+      "expired_auth_rejected": null,
+      "duration_ms": 84.02,
+      "status": "ExecutionReport(ran=[EdgeOutcome(edge=AttackEdge(source_id='u', target_id='v', edge_type='exploit', action_id='auth.jwt.detect', likelihood=0.6, impact=0.4, attrs={}), action_id='auth.jwt.detect', status='ran', finding_id='', confidence='CONFIRMED', impact='', detail='observation recorded; no vulnerability proven', evidence={}), EdgeOutcome(edge=AttackEdge(source_id='v', target_id='g', edge_type='escalate', action_id='auth.jwt.none_alg', likelihood=0.6, impact=0.95, attrs={}), action_id='auth.jwt.none_alg', status='ran', finding_id='FINDING-0001', confidence='CONFIRMED', impact='', detail='', evidence={'jwt_none_alg': {'anonymous': {'status': 401, 'body_preview': '{\"error\":\"unauthorized\"}'}, 'original': {'status': 200, 'body_preview': '{\"role\":\"admin\",\"access\":\"granted\",\"marker\":\"LAB-ADMIN-OK\"}'}, 'forged': {'status': 200, 'body_preview': '{\"role\":\"admin\",\"access\":\"granted\",\"marker\":\"LAB-ADMIN-OK\"}'}}})], blocked=[], skipped=[], unarmable=[])",
+      "notes": ""
+    },
+    {
+      "case": "causal_lab_fixed",
+      "capability": "auth.jwt.none_alg",
+      "kind": "fixed",
+      "expected_prove": false,
+      "proof_count": 0,
+      "candidate_count": 0,
+      "requests": 4,
+      "cleanup_required": 0,
+      "cleanup_outstanding": 0,
+      "cleanup_verified": true,
+      "timed_out": false,
+      "cancelled": false,
+      "expired_auth_rejected": null,
+      "duration_ms": 43.49,
+      "status": "ExecutionReport(ran=[EdgeOutcome(edge=AttackEdge(source_id='u', target_id='v', edge_type='exploit', action_id='auth.jwt.detect', likelihood=0.6, impact=0.4, attrs={}), action_id='auth.jwt.detect', status='ran', finding_id='', confidence='CONFIRMED', impact='', detail='observation recorded; no vulnerability proven', evidence={})], blocked=[], skipped=[EdgeOutcome(edge=AttackEdge(source_id='v', target_id='g', edge_type='escalate', action_id='auth.jwt.none_alg', likelihood=0.6, impact=0.95, attrs={}), action_id='auth.jwt.none_alg', status='skipped', finding_id='', confidence='TENTATIVE', impact='', detail='alg=none token rejected (differential replay)', evidence={})], unarmable=[])",
       "notes": ""
     },
     {
@@ -262,7 +309,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 7849.44,
+      "duration_ms": 7618.57,
       "status": "done",
       "notes": ""
     },
@@ -280,7 +327,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 6710.62,
+      "duration_ms": 6725.22,
       "status": "done",
       "notes": ""
     },
@@ -298,7 +345,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 182.98,
+      "duration_ms": 218.47,
       "status": "done",
       "notes": ""
     },
@@ -316,7 +363,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 172.16,
+      "duration_ms": 169.86,
       "status": "done",
       "notes": ""
     },
@@ -334,7 +381,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 86.29,
+      "duration_ms": 96.76,
       "status": "done",
       "notes": ""
     },
@@ -352,7 +399,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 71.71,
+      "duration_ms": 86.89,
       "status": "done",
       "notes": ""
     },
@@ -370,7 +417,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 2075.81,
+      "duration_ms": 2066.27,
       "status": "done",
       "notes": ""
     },
@@ -388,7 +435,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 1965.17,
+      "duration_ms": 1910.76,
       "status": "done",
       "notes": ""
     },
@@ -397,8 +444,8 @@
       "capability": "api_workflows",
       "kind": "vulnerable",
       "expected_prove": true,
-      "proof_count": 4,
-      "candidate_count": 2,
+      "proof_count": 3,
+      "candidate_count": 3,
       "requests": 13,
       "cleanup_required": 1,
       "cleanup_outstanding": 0,
@@ -406,7 +453,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 137115.34,
+      "duration_ms": 134729.3,
       "status": "done",
       "notes": ""
     },
@@ -424,7 +471,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 126199.22,
+      "duration_ms": 133401.54,
       "status": "done",
       "notes": ""
     },
@@ -442,7 +489,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 38.29,
+      "duration_ms": 56.1,
       "status": "done",
       "notes": ""
     },
@@ -460,7 +507,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 49.0,
+      "duration_ms": 57.71,
       "status": "done",
       "notes": ""
     },
@@ -478,7 +525,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 2228.74,
+      "duration_ms": 2229.96,
       "status": "done",
       "notes": ""
     },
@@ -496,7 +543,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 2160.57,
+      "duration_ms": 2202.66,
       "status": "done",
       "notes": ""
     },
@@ -514,7 +561,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 30.06,
+      "duration_ms": 45.7,
       "status": "done",
       "notes": ""
     },
@@ -532,7 +579,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 2215.71,
+      "duration_ms": 2222.06,
       "status": "done",
       "notes": "reflected input must stay a candidate without execution proof"
     },
@@ -550,7 +597,7 @@
       "timed_out": true,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 21.68180599983316,
+      "duration_ms": 22.755144993425347,
       "status": "timeout",
       "notes": ""
     },

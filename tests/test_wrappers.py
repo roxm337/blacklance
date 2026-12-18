@@ -176,6 +176,32 @@ class TestShellQuoting:
 
 
 class TestThirdPartyIsolation:
+    def test_strip_global_auth_preserves_explicit_caller_authorization(
+            self, monkeypatch):
+        import tools.wrappers as wrappers_mod
+
+        wrappers_mod.configure_http_session(
+            {"auth": {"headers": {"Authorization": "Bearer global-secret",
+                                  "X-Global": "1"},
+                      "cookies": {"sess": "global-cookie"}}})
+        seen = {}
+
+        class FakeEngine:
+            async def request(self, url, method, **kwargs):
+                seen.update(kwargs.get("headers", {}))
+                return {"status": 200, "body": "ok"}
+
+        monkeypatch.setattr(wrappers_mod, "get_engine", lambda: FakeEngine())
+        try:
+            asyncio.run(wrappers_mod.curl(
+                "https://api.example.test/x",
+                headers={"Authorization": "Bearer explicit-token"},
+                strip_global_auth=True))
+        finally:
+            wrappers_mod.configure_http_session({})
+        assert seen.get("Authorization") == "Bearer explicit-token", seen
+        assert "X-Global" not in seen and "Cookie" not in seen, seen
+
     def test_strip_global_auth_keeps_target_creds_home(self, monkeypatch):
         """Global target credentials must not ride along to third-party
         APIs; the caller's own API key must survive."""

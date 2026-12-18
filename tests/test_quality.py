@@ -142,3 +142,4 @@ def test_render_markdown_handles_undefined_rates():
 
 def test_stored_xss_twin_lab_is_registered():
     assert TWIN_LABS["stored_xss_lab"] == "stored_xss"
+    assert TWIN_LABS["causal_lab"] == "auth.jwt.none_alg"

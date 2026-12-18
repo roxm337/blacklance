@@ -3917,3 +3917,44 @@ def test_verify_composite_skips_timing_without_a_baseline(monkeypatch):
                               url="https://example.com/?q=payload")))
 
     assert "timing" not in result.evidence
+
+
+def test_jwt_differential_replay_keeps_explicit_authorization(monkeypatch):
+    """The token under test must survive wrapper session stripping."""
+    import actions.auth.jwt as jwt_module
+    from actions.auth.jwt import jwt_none_alg
+    from actions.registry import ActionContext
+    import tools.wrappers as wrappers_mod
+
+    valid = _hs256({"sub": "u1"}, "s3cr3t").rsplit(".", 1)[0] + ".validsig"
+    seen_headers = []
+
+    async def fake_engine_request(url, method, **kwargs):
+        headers = kwargs.get("headers", {}) or {}
+        seen_headers.append(dict(headers))
+        auth = headers.get("Authorization", "")
+        if auth == f"Bearer {valid}":
+            return {"status": 200, "body": "admin panel", "time_ms": 1}
+        if auth.startswith("Bearer eyJ") and auth.endswith("."):
+            return {"status": 200, "body": "admin panel", "time_ms": 1}
+        return {"status": 401, "body": "login required", "time_ms": 1}
+
+    class FakeEngine:
+        async def request(self, url, method, **kwargs):
+            return await fake_engine_request(url, method, **kwargs)
+
+    wrappers_mod.configure_http_session(
+        {"auth": {"headers": {"Authorization": "Bearer global-secret"}}})
+    monkeypatch.setattr(wrappers_mod, "get_engine", lambda: FakeEngine())
+    try:
+        result = asyncio.run(jwt_none_alg(ActionContext(
+            action_id="auth.jwt.none_alg",
+            params={"token": valid, "url": "https://example.com/api/me"},
+            target="https://example.com/api/me")))
+    finally:
+        wrappers_mod.configure_http_session({})
+    assert result.success is True and result.confidence == "CONFIRMED"
+    assert any(h.get("Authorization") == f"Bearer {valid}"
+               for h in seen_headers), seen_headers
+    assert all(h.get("Authorization") != "Bearer global-secret"
+               for h in seen_headers), seen_headers

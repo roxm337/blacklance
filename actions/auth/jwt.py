@@ -34,8 +34,13 @@ async def _jwt_request(url: str, token: str | None, location: str,
             from core.validators import inject_param
             target = inject_param(url, location.split(":", 1)[1], token)
     try:
+        # Exclude the legacy global session/cookies while keeping the explicit
+        # token under test: `no_session` strips caller auth headers too, which
+        # would send every differential request anonymous and make every token
+        # look rejected (a false negative on a vulnerable target).
         result = await curl(target, headers=headers or None,
-                            output="full", timeout=15, no_session=True)
+                            output="full", timeout=15,
+                            strip_global_auth=True)
     except Exception as exc:
         return {"status": 0, "body": "", "error": str(exc)}
     return {"status": result.get("status", 0),
