@@ -2,8 +2,10 @@
 
 import json
 import asyncio
+import os
 import sys
 import multiprocessing
+import time
 from pathlib import Path
 
 import pytest
@@ -371,3 +373,16 @@ def test_closed_executor_cannot_run_after_releasing_lease(tmp_path):
     run.close()
     with pytest.raises(ValueError, match="closed"):
         asyncio.run(run.run_module("seed_discovery"))
+
+
+def test_close_sweeps_old_orphan_evidence(tmp_path):
+    run = Orchestrator("localhost:3000", str(tmp_path))
+    orphan = run.state.evidence_dir / "EVIDENCE-9999-old.json"
+    recent = run.state.evidence_dir / "EVIDENCE-9998-recent.json"
+    orphan.write_text("{}")
+    recent.write_text("{}")
+    old = time.time() - 7200
+    os.utime(orphan, (old, old))
+    run.close()
+    assert not orphan.exists(), "close should sweep old orphan evidence"
+    assert recent.exists(), "close must not sweep recent evidence"

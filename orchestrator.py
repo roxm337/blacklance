@@ -262,6 +262,12 @@ class Orchestrator:
         operations = getattr(self, "operations", None)
         lease = getattr(self, "_assessment_lease", None)
         try:
+            state = getattr(self, "state", None)
+            if state is not None:
+                try:
+                    state.prune_orphan_evidence(min_age_seconds=3600)
+                except Exception as exc:
+                    logger.warning("Orphan evidence sweep failed: %s", exc)
             budget = getattr(self, "budget", None)
             if budget is not None:
                 budget.checkpoint()
