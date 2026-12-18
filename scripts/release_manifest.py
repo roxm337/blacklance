@@ -31,6 +31,24 @@ if str(ROOT) not in sys.path:
 # Conservative tool license inventory. Anything not listed is UNKNOWN and is
 # queued for the owner's licensing decision rather than guessed.
 TOOL_LICENSES = {
+    "arjun": "AGPL-3.0",
+    "assetfinder": "MIT",
+    "cmseek": "GPL-3.0",
+    "corsy": "GPL-3.0",
+    "gowitness": "GPL-3.0",
+    "graphql-cop": "MIT",
+    "gxss": "GPL-3.0",
+    "interactsh-client": "MIT",
+    "joomscan": "GPL-3.0",
+    "jsluice": "MIT",
+    "maigret": "MIT",
+    "masscan": "AGPL-3.0",
+    "paramspider": "MIT",
+    "schemathesis": "MIT",
+    "smuggler": "MIT",
+    "subzy": "GPL-2.0",
+    "uro": "Apache-2.0",
+    "whatweb": "GPL-2.0",
     "wcvs": "Apache-2.0",
     "smugglex": "MIT",
     "clairvoyance": "MIT",
@@ -46,6 +64,8 @@ TOOL_LICENSES = {
     "gitleaks": "MIT",
     "semgrep": "LGPL-2.1",
     "dalfox": "MIT",
+    "openredirex": "MIT",
+    "kr": "AGPL-3.0",
     "nuclei": "MIT",
     "httpx": "MIT",
     "subfinder": "MIT",
@@ -167,6 +187,11 @@ def check_release(root: Path = ROOT) -> list[str]:
 
 
 def _python_license(metadata) -> str:
+    # PEP 639 SPDX expression (modern wheels omit the legacy License
+    # classifier; without this most packages read as UNKNOWN).
+    expression = str(metadata.get("License-Expression") or "").strip()
+    if expression:
+        return expression
     for classifier in metadata.get_all("Classifier") or []:
         if classifier.startswith("License ::"):
             return classifier.rsplit("::", 1)[-1].strip()

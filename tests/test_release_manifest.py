@@ -137,3 +137,16 @@ def test_check_release_flags_dynamic_pins_and_missing_versions(tmp_path):
     assert any("no pinned version for nuclei" in p for p in problems), problems
     assert any("no pinned version for schemathesis" in p for p in problems), problems
     assert any("templates are missing/unpinned" in p for p in problems), problems
+
+
+def test_python_license_reads_spdx_license_expression():
+    class Meta:
+        def get_all(self, key):
+            return []
+
+        def get(self, key, default=None):
+            values = {"License-Expression": "BSD-3-Clause",
+                      "License": "BSD-3-Clause"}
+            return values.get(key, default)
+
+    assert rm._python_license(Meta()) == "BSD-3-Clause"
