@@ -34,6 +34,7 @@ TWIN_LABS: dict[str, str] = {
     "orm_lab": "orm_filter_audit",
     "race_lab": "business_logic",
     "schemathesis_lab": "api_workflows",
+    "stored_xss_lab": "stored_xss",
     "websocket_lab": "websocket_audit",
 }
 

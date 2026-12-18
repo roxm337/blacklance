@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from benchmarks.quality_harness import (
+    TWIN_LABS,
     run_ambiguous_probe,
     run_negative_control,
     run_operational_probes,
@@ -137,3 +138,7 @@ def test_render_markdown_handles_undefined_rates():
         CaseResult("t", "harness", "timeout", None, timed_out=True)])
     assert "| Precision | n/a |" in markdown
     assert "| Recall | n/a |" in markdown
+
+
+def test_stored_xss_twin_lab_is_registered():
+    assert TWIN_LABS["stored_xss_lab"] == "stored_xss"

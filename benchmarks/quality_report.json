@@ -1,21 +1,21 @@
 {
   "summary": {
-    "generated_at": "2026-12-17T15:44:15.327864+00:00",
-    "cases": 21,
+    "generated_at": "2026-12-18T12:07:20.486299+00:00",
+    "cases": 23,
     "detection": {
-      "cases": 18,
-      "expected_positive": 8,
-      "predicted_positive": 8,
-      "true_positive": 8,
+      "cases": 20,
+      "expected_positive": 9,
+      "predicted_positive": 9,
+      "true_positive": 9,
       "false_positive": 0,
       "false_negative": 0,
-      "true_negative": 10,
+      "true_negative": 11,
       "precision": 1.0,
       "recall": 1.0
     },
     "request_cost": {
-      "total": 1396,
-      "mean": 66.48,
+      "total": 1406,
+      "mean": 61.13,
       "max": 453
     },
     "cleanup": {
@@ -140,6 +140,17 @@
         "requests_total": 26,
         "requests_mean": 13.0
       },
+      "stored_xss": {
+        "cases": 2,
+        "true_positive": 1,
+        "false_positive": 0,
+        "false_negative": 0,
+        "true_negative": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+        "requests_total": 10,
+        "requests_mean": 5.0
+      },
       "websocket_audit": {
         "cases": 2,
         "true_positive": 1,
@@ -179,7 +190,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 682.38,
+      "duration_ms": 588.62,
       "status": "done",
       "notes": ""
     },
@@ -197,7 +208,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 110.24,
+      "duration_ms": 91.76,
       "status": "done",
       "notes": ""
     },
@@ -215,7 +226,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 907.2,
+      "duration_ms": 1029.86,
       "status": "done",
       "notes": ""
     },
@@ -233,7 +244,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 978.89,
+      "duration_ms": 1072.5,
       "status": "done",
       "notes": ""
     },
@@ -251,7 +262,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 7413.63,
+      "duration_ms": 7849.44,
       "status": "done",
       "notes": ""
     },
@@ -269,7 +280,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 6609.73,
+      "duration_ms": 6710.62,
       "status": "done",
       "notes": ""
     },
@@ -287,7 +298,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 207.64,
+      "duration_ms": 182.98,
       "status": "done",
       "notes": ""
     },
@@ -305,7 +316,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 185.91,
+      "duration_ms": 172.16,
       "status": "done",
       "notes": ""
     },
@@ -323,7 +334,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 84.61,
+      "duration_ms": 86.29,
       "status": "done",
       "notes": ""
     },
@@ -341,7 +352,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 86.8,
+      "duration_ms": 71.71,
       "status": "done",
       "notes": ""
     },
@@ -359,7 +370,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 2044.25,
+      "duration_ms": 2075.81,
       "status": "done",
       "notes": ""
     },
@@ -377,7 +388,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 1941.17,
+      "duration_ms": 1965.17,
       "status": "done",
       "notes": ""
     },
@@ -386,8 +397,8 @@
       "capability": "api_workflows",
       "kind": "vulnerable",
       "expected_prove": true,
-      "proof_count": 2,
-      "candidate_count": 4,
+      "proof_count": 4,
+      "candidate_count": 2,
       "requests": 13,
       "cleanup_required": 1,
       "cleanup_outstanding": 0,
@@ -395,7 +406,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 139053.93,
+      "duration_ms": 137115.34,
       "status": "done",
       "notes": ""
     },
@@ -413,7 +424,43 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 133536.77,
+      "duration_ms": 126199.22,
+      "status": "done",
+      "notes": ""
+    },
+    {
+      "case": "stored_xss_lab_vuln",
+      "capability": "stored_xss",
+      "kind": "vulnerable",
+      "expected_prove": true,
+      "proof_count": 1,
+      "candidate_count": 0,
+      "requests": 2,
+      "cleanup_required": 0,
+      "cleanup_outstanding": 0,
+      "cleanup_verified": true,
+      "timed_out": false,
+      "cancelled": false,
+      "expired_auth_rejected": null,
+      "duration_ms": 38.29,
+      "status": "done",
+      "notes": ""
+    },
+    {
+      "case": "stored_xss_lab_fixed",
+      "capability": "stored_xss",
+      "kind": "fixed",
+      "expected_prove": false,
+      "proof_count": 0,
+      "candidate_count": 0,
+      "requests": 8,
+      "cleanup_required": 0,
+      "cleanup_outstanding": 0,
+      "cleanup_verified": true,
+      "timed_out": false,
+      "cancelled": false,
+      "expired_auth_rejected": null,
+      "duration_ms": 49.0,
       "status": "done",
       "notes": ""
     },
@@ -431,7 +478,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 2184.66,
+      "duration_ms": 2228.74,
       "status": "done",
       "notes": ""
     },
@@ -449,7 +496,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 2152.51,
+      "duration_ms": 2160.57,
       "status": "done",
       "notes": ""
     },
@@ -467,7 +514,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 35.46,
+      "duration_ms": 30.06,
       "status": "done",
       "notes": ""
     },
@@ -485,7 +532,7 @@
       "timed_out": false,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 2332.34,
+      "duration_ms": 2215.71,
       "status": "done",
       "notes": "reflected input must stay a candidate without execution proof"
     },
@@ -503,7 +550,7 @@
       "timed_out": true,
       "cancelled": false,
       "expired_auth_rejected": null,
-      "duration_ms": 21.49469600408338,
+      "duration_ms": 21.68180599983316,
       "status": "timeout",
       "notes": ""
     },

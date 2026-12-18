@@ -1,18 +1,18 @@
 # Measured Assessment Quality (R12)
 
-**Generated:** 2026-12-17T15:44:15.327864+00:00
-**Cases:** 21
+**Generated:** 2026-12-18T12:07:20.486299+00:00
+**Cases:** 23
 
 ## Detection
 
 | Metric | Value |
 |---|---:|
-| Expected positive | 8 |
-| Predicted positive | 8 |
-| True positives | 8 |
+| Expected positive | 9 |
+| Predicted positive | 9 |
+| True positives | 9 |
 | False positives | 0 |
 | False negatives | 0 |
-| True negatives | 10 |
+| True negatives | 11 |
 | Precision | 100.0% |
 | Recall | 100.0% |
 
@@ -20,8 +20,8 @@
 
 | Metric | Value |
 |---|---:|
-| Total requests | 1396 |
-| Mean requests/case | 66.48 |
+| Total requests | 1406 |
+| Mean requests/case | 61.13 |
 | Max requests/case | 453 |
 | Cleanup cases | 16 |
 | Cleanup verified | 16 |
@@ -45,6 +45,7 @@
 | idor_differ | 2 | 1 | 0 | 0 | 1 | 100.0% | 100.0% | 906 |
 | mcp_audit | 2 | 1 | 0 | 0 | 1 | 100.0% | 100.0% | 157 |
 | orm_filter_audit | 2 | 1 | 0 | 0 | 1 | 100.0% | 100.0% | 26 |
+| stored_xss | 2 | 1 | 0 | 0 | 1 | 100.0% | 100.0% | 10 |
 | websocket_audit | 2 | 1 | 0 | 0 | 1 | 100.0% | 100.0% | 52 |
 | xss_scan | 1 | 0 | 0 | 0 | 1 | n/a | n/a | 12 |
 
@@ -64,8 +65,10 @@
 | orm_lab_fixed | orm_filter_audit | fixed | False | 0 | 0 | 13 | ok | done |
 | race_lab_vuln | business_logic | vulnerable | True | 2 | 0 | 72 | ok | done |
 | race_lab_fixed | business_logic | fixed | False | 0 | 0 | 72 | ok | done |
-| schemathesis_lab_vuln | api_workflows | vulnerable | True | 2 | 4 | 13 | ok | done |
+| schemathesis_lab_vuln | api_workflows | vulnerable | True | 4 | 2 | 13 | ok | done |
 | schemathesis_lab_fixed | api_workflows | fixed | False | 0 | 6 | 13 | ok | done |
+| stored_xss_lab_vuln | stored_xss | vulnerable | True | 1 | 0 | 2 | ok | done |
+| stored_xss_lab_fixed | stored_xss | fixed | False | 0 | 0 | 8 | ok | done |
 | websocket_lab_vuln | websocket_audit | vulnerable | True | 4 | 1 | 26 | ok | done |
 | websocket_lab_fixed | websocket_audit | fixed | False | 0 | 0 | 26 | ok | done |
 | negative_control | cache_audit | negative_control | False | 0 | 0 | 6 | ok | done |
