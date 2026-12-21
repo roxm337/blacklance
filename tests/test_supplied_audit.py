@@ -5,6 +5,8 @@ import json
 import tempfile
 from pathlib import Path
 
+import pytest
+
 import modules.supplied_audit as supplied_module
 from modules.supplied_audit import (
     SuppliedAudit,
@@ -16,6 +18,7 @@ from tools.external import (
     checkov_scan,
     grype_scan,
     osv_scanner_scan,
+    syft_scan,
     parse_checkov_report,
     parse_grype_report,
     parse_osv_scanner_report,
@@ -24,6 +27,16 @@ from tools.external import (
     prowler_scan,
     trivy_scan,
 )
+
+@pytest.fixture(autouse=True)
+def _no_network_intel(monkeypatch):
+    async def no_kev(cves, config=None):
+        return {}
+    async def no_epss(cves):
+        return {}
+    monkeypatch.setattr(supplied_module, "kev_lookup_cves", no_kev)
+    monkeypatch.setattr(supplied_module, "epss_score", no_epss)
+
 
 PROWLER = [
     {"status_code": "FAIL", "severity": "High", "status_detail": "Bucket public",
@@ -385,3 +398,145 @@ def test_module_runs_grype_and_osv_candidate_only(monkeypatch, tmp_path):
     summary = state.get_assets_by_type("supplied_audit")[0]
     assert summary["attrs"]["grype_targets"] == 1
     assert summary["attrs"]["osv_targets"] == 1
+
+
+SYFT_SBOM = {"bomFormat": "CycloneDX", "components": [
+    {"name": "requests", "version": "1.0.0"},
+    {"name": "urllib3", "version": "2.0.0"},
+]}
+
+
+def test_syft_scan_args_and_sbom_component_count(monkeypatch, tmp_path):
+    calls = []
+
+    async def fake_run(args, timeout=120, stdin_data=""):
+        calls.append(args)
+        out = args[args.index("-o") + 1].split("=", 1)[1]
+        Path(out).write_text(json.dumps(SYFT_SBOM), encoding="utf-8")
+        return {"stdout": "", "stderr": "", "exit_code": 0, "error": None}
+
+    monkeypatch.setattr(external, "tool_available", lambda name: True)
+    monkeypatch.setattr(external, "run_command", fake_run)
+    result = asyncio.run(syft_scan("image:demo", output_dir=str(tmp_path)))
+    args = calls[0]
+    assert args[:2] == ["syft", "image:demo"]
+    assert "-o" in args and args[args.index("-o") + 1].startswith(
+        "cyclonedx-json=")
+    assert result["available"] is True
+    assert result["components"] == 2
+    assert Path(result["sbom_file"]).is_file()
+
+
+def test_module_dedupes_and_enriches_trivy_grype_osv(monkeypatch, tmp_path):
+    target = tmp_path / "requirements.txt"
+    target.write_text("requests==1.0.0", encoding="utf-8")
+    state = _state()
+    module = SuppliedAudit(state, _config(
+        trivy_targets=[str(target)], grype_targets=[str(target)],
+        osv_targets=[str(target)]))
+
+    async def fake_trivy(target, **kwargs):
+        return {"available": True, "results": parse_trivy_report(TRIVY),
+                "report_file": "t.json", "exit_code": 0, "stderr": "",
+                "error": None}
+
+    async def fake_grype(target, **kwargs):
+        return {"available": True, "results": parse_grype_report(GRYPE),
+                "report_file": "g.json", "exit_code": 2, "stderr": "",
+                "error": None}
+
+    async def fake_osv(target, **kwargs):
+        return {"available": True,
+                "results": parse_osv_scanner_report(OSV_SCANNER),
+                "report_file": "o.json", "scan_type": "source",
+                "exit_code": 1, "stderr": "", "error": None}
+
+    async def fake_kev(cves, config=None):
+        return {"CVE-2026-0001": {"cve": "CVE-2026-0001"}}
+
+    async def fake_epss(cves):
+        return {cve: {"epss": 0.42} for cve in cves}
+
+    monkeypatch.setattr(supplied_module, "trivy_scan", fake_trivy)
+    monkeypatch.setattr(supplied_module, "grype_scan", fake_grype)
+    monkeypatch.setattr(supplied_module, "osv_scanner_scan", fake_osv)
+    monkeypatch.setattr(supplied_module, "kev_lookup_cves", fake_kev)
+    monkeypatch.setattr(supplied_module, "epss_score", fake_epss)
+
+    assert asyncio.run(module.run()) == "done"
+    vuln_findings = [f for f in state.findings["findings"]
+                     if f["category"] == "Vulnerability Scan"]
+    # TRIVY/GRYPE/OSV fixtures each name a different CVE except GRYPE's
+    # CVE-2026-4242; add a matching trivy row in a second pass is covered by
+    # the direct dedupe test below.
+    assert len(vuln_findings) == 3
+    assert all(f["confidence"] == "TENTATIVE" for f in vuln_findings)
+    assert all(f["verified"] is False for f in vuln_findings)
+    # CVE-2026-4242 is only in Grype here; it gets EPSS enrichment.
+    grype_finding = next(f for f in vuln_findings
+                         if "Grype" in f["title"])
+    assert grype_finding["intelligence"]["epss"] == 0.42
+
+
+def test_dedupe_merges_same_cve_and_artifact_across_tools():
+    base = {
+        "id": "CVE-2026-4242", "cves": ["CVE-2026-4242"],
+        "target": "/tmp/app", "package": "requests", "installed": "1.0.0",
+        "fixed": "2.0.0", "severity": "MEDIUM", "title": "Trivy vuln",
+        "description": "trivy", "evidence": ["trivy evidence"],
+        "evidence_ids": ["e1"], "remediation": "upgrade",
+        "sources": ["trivy"], "intelligence": {},
+    }
+    grype = {**base, "severity": "HIGH", "title": "Grype vuln",
+             "description": "grype detail", "evidence": ["grype evidence"],
+             "evidence_ids": ["e2"], "sources": ["grype"]}
+    osv = {**base, "id": "GHSA-aaaa", "cves": ["CVE-2026-4242"],
+           "evidence": ["osv evidence"], "evidence_ids": ["e3"],
+           "sources": ["osv_scanner"]}
+    merged = SuppliedAudit._merge_records([base, grype, osv])
+    assert len(merged) == 1
+    record = merged[0]
+    assert record["sources"] == ["trivy", "grype", "osv_scanner"]
+    assert record["severity"] == "HIGH"
+    assert record["evidence_ids"] == ["e1", "e2", "e3"]
+    assert record["fixed"] == "2.0.0"
+    assert len(record["evidence"]) == 3
+
+
+def test_module_syft_sbom_feeds_grype_when_no_explicit_target(
+        monkeypatch, tmp_path):
+    target = tmp_path / "requirements.txt"
+    target.write_text("requests==1.0.0", encoding="utf-8")
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_text(json.dumps(SYFT_SBOM), encoding="utf-8")
+    state = _state()
+    module = SuppliedAudit(state, _config(syft_targets=[str(target)]))
+    grype_targets = []
+
+    async def fake_syft(target, **kwargs):
+        return {"available": True, "sbom_file": str(sbom),
+                "format": "cyclonedx-json", "components": 2,
+                "exit_code": 0, "stderr": "", "error": None}
+
+    async def fake_grype(target, **kwargs):
+        grype_targets.append(target)
+        return {"available": True, "results": parse_grype_report(GRYPE),
+                "report_file": "g.json", "exit_code": 2, "stderr": "",
+                "error": None}
+
+    async def fake_osv(target, **kwargs):
+        return {"available": True, "results": [],
+                "report_file": "o.json", "scan_type": "source",
+                "exit_code": 0, "stderr": "", "error": None}
+
+    monkeypatch.setattr(supplied_module, "syft_scan", fake_syft)
+    monkeypatch.setattr(supplied_module, "grype_scan", fake_grype)
+    monkeypatch.setattr(supplied_module, "osv_scanner_scan", fake_osv)
+
+    assert asyncio.run(module.run()) == "done"
+    assert grype_targets == [str(sbom)]
+    evidence_types = {item["type"] for item in state.evidence["items"]}
+    assert {"syft", "grype", "osv_scanner"} <= evidence_types
+    summary = state.get_assets_by_type("supplied_audit")[0]
+    assert summary["attrs"]["sboms"] == 1
+    assert summary["attrs"]["syft_targets"] == 1

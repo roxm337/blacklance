@@ -102,6 +102,8 @@ class HTTPSmuggling(BaseModule):
         confirmed = 0
         reported = 0
         for target in (targets if limit <= 0 else targets[:limit]):
+            if cfg.get("h2_connect") is True:
+                await self._h2_connect_probe(target)
             ambiguous, ambiguity_note = await self._ambiguous(target)
             if not ambiguous:
                 self.log(f"  {target}: strict header handling "
@@ -345,7 +347,7 @@ class HTTPSmuggling(BaseModule):
         """
         import asyncio as _asyncio
 
-        for mode in ("h2_cl", "h2_te"):
+        for mode in ("h2_cl", "h2_te", "h2_dup_cl"):
             try:
                 proven, note = await _asyncio.wait_for(
                     _asyncio.to_thread(self._h2_probe, target, mode),
@@ -380,7 +382,7 @@ class HTTPSmuggling(BaseModule):
             {"supported": supported, "result": note})
         if not supported:
             return False
-        for mode in ("h2_cl", "h2_te"):
+        for mode in ("h2_cl", "h2_te", "h2_dup_cl"):
             try:
                 proven, verdict = await _asyncio.wait_for(
                     _asyncio.to_thread(self._h2_probe, target, mode),
@@ -392,6 +394,55 @@ class HTTPSmuggling(BaseModule):
                 self._record_h2_proof(target, mode, verdict, "HTTP/2 (h2c)")
                 return True
         return False
+
+    async def _h2_connect_probe(self, target: str) -> bool:
+        """Detect whether the endpoint accepts an HTTP/2 CONNECT tunnel."""
+        import asyncio as _asyncio
+
+        cfg = self._cfg()
+        authority = str(cfg.get("h2_connect_authority") or "").strip()
+        try:
+            accepted, status, note = await _asyncio.wait_for(
+                _asyncio.to_thread(
+                    http_smuggle.h2_connect_probe, target, authority),
+                timeout=30)
+        except Exception as exc:
+            self.log(f"  h2 CONNECT probe failed for {target}: {exc}")
+            return False
+        evidence_id = self.state.add_evidence(
+            self.id, "h2_connect", target,
+            {"authority": authority, "accepted": accepted,
+             "status": status, "note": note})
+        if not accepted:
+            return False
+        custom = bool(authority)
+        self.state.add_finding(
+            title=f"HTTP/2 CONNECT tunnel accepted: {target}",
+            severity="HIGH" if custom else "MEDIUM",
+            confidence="FIRM",
+            category="SSRF",
+            description=(
+                f"The endpoint accepted an HTTP/2 CONNECT request for "
+                f"authority {authority or 'the target itself'} (HTTP {status}). "
+                "A CONNECT-capable edge can tunnel arbitrary TCP streams; "
+                "confirm whether the configured authority is reachable from "
+                "the proxy and whether policy intended to allow it."
+            ),
+            evidence=[f"Target: {target}",
+                      f"Authority: {authority or '(target host)'}",
+                      f"Status: {status}", f"Oracle: {note}"],
+            evidence_refs=[evidence_id],
+            remediation="Reject HTTP/2 CONNECT on public web endpoints unless "
+                        "it is a deliberate forward proxy; if required, "
+                        "restrict authority destinations to an allowlist.",
+            verified=False,
+            verification={"method": "h2_connect_tunnel",
+                          "url": target,
+                          "authority": authority or "",
+                          "status": status},
+        )
+        self.log(f"  HTTP/2 CONNECT accepted on {target} (HTTP {status})")
+        return True
 
     def _record_h2_proof(self, target: str, mode: str, note: str,
                          label: str) -> None:
@@ -453,6 +504,9 @@ class HTTPSmuggling(BaseModule):
             ]
             if mode == "h2_te":
                 headers.append(("transfer-encoding", "chunked"))
+            elif mode == "h2_dup_cl":
+                headers.append(("content-length", "0"))
+                headers.append(("content-length", "1"))
             else:
                 headers.append(("content-length", "0"))
             conn.send_headers(1, headers, end_stream=False)

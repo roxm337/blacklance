@@ -78,3 +78,119 @@ def test_reflection_without_cacheability_is_not_reported(monkeypatch):
     m.domain = "acme.com"
     asyncio.run(m.run())
     assert st.findings["findings"] == []   # not cacheable → no finding
+
+
+def _nextjs_state():
+    st = _state()
+    st.add_asset("tech_stack", "tech_stack:https://acme.com",
+                 "https://acme.com", confidence="FIRM", sources=["t"],
+                 attrs={"labels": ["Next.js"]})
+    return st
+
+
+def test_nextjs_internal_cache_poisoning_confirms_with_marker(monkeypatch):
+    st = _nextjs_state()
+    state = {"poisoned": False, "marker": ""}
+
+    async def fake_curl(url, output="status", headers=None, timeout=12, **kw):
+        headers = headers or {}
+        if "__nextDataReq" in url and headers.get("x-now-route-matches"):
+            state["poisoned"] = True
+            marker = headers.get("User-Agent", "")
+            state["marker"] = marker
+            return {
+                "status": 200,
+                "headers": ("HTTP/1.1 200 OK\nContent-Type: application/json\n"
+                            "Cache-Control: s-maxage=1, stale-while-revalidate\n"),
+                "body": '{"pageProps":{"ua":"' + marker + '"}}',
+            }
+        if state["poisoned"]:
+            return {
+                "status": 200,
+                "headers": ("HTTP/1.1 200 OK\nContent-Type: text/html\n"
+                            "Cache-Control: s-maxage=1, stale-while-revalidate\n"),
+                "body": '{"pageProps":{"ua":"' + state["marker"] + '"}}',
+            }
+        return {
+            "status": 200,
+            "headers": "HTTP/1.1 200 OK\nContent-Type: text/html\n"
+                       "Cache-Control: private, no-store\n",
+            "body": '<html><script id="__NEXT_DATA__"></script></html>',
+        }
+
+    async def fake_cws(url, **kw):
+        return {"status": 404, "body": "", "content_type": ""}
+
+    monkeypatch.setattr(ca, "curl", fake_curl)
+    monkeypatch.setattr(ca, "curl_with_status", fake_cws)
+    monkeypatch.setattr(ca, "tool_available", lambda name: False)
+
+    m = CacheAudit(st, {"target": {"domain": "acme.com", "active": False},
+                        "modules": {}, "paths": {}})
+    m.domain = "acme.com"
+    assert asyncio.run(m.run()) == "done"
+    findings = [f for f in st.findings["findings"]
+                if f["title"].startswith("Next.js internal cache poisoning")]
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding["verified"] is True
+    assert finding["confidence"] == "CONFIRMED"
+    assert finding["severity"] == "HIGH"
+    assert finding["verification"]["method"] == "nextjs_internal_cache_poisoning"
+    assert finding["verification"]["param"] == "__nextDataReq"
+
+
+def test_nextjs_poison_without_normal_marker_is_not_finding(monkeypatch):
+    st = _nextjs_state()
+
+    async def fake_curl(url, output="status", headers=None, timeout=12, **kw):
+        headers = headers or {}
+        if "__nextDataReq" in url and headers.get("x-now-route-matches"):
+            marker = headers.get("User-Agent", "")
+            return {
+                "status": 200,
+                "headers": "HTTP/1.1 200 OK\nContent-Type: application/json\n"
+                           "Cache-Control: s-maxage=1\n",
+                "body": '{"pageProps":{"ua":"' + marker + '"}}',
+            }
+        return {
+            "status": 200,
+            "headers": "HTTP/1.1 200 OK\nContent-Type: text/html\n",
+            "body": '<html><script id="__NEXT_DATA__"></script></html>',
+        }
+
+    async def fake_cws(url, **kw):
+        return {"status": 404, "body": "", "content_type": ""}
+
+    monkeypatch.setattr(ca, "curl", fake_curl)
+    monkeypatch.setattr(ca, "curl_with_status", fake_cws)
+    monkeypatch.setattr(ca, "tool_available", lambda name: False)
+    m = CacheAudit(st, {"target": {"domain": "acme.com", "active": False},
+                        "modules": {}, "paths": {}})
+    m.domain = "acme.com"
+    asyncio.run(m.run())
+    assert not [f for f in st.findings["findings"]
+                if f["title"].startswith("Next.js internal cache poisoning")]
+
+
+def test_non_nextjs_target_skips_internal_cache_probe(monkeypatch):
+    st = _state()
+    calls = []
+
+    async def fake_curl(url, output="status", headers=None, timeout=12, **kw):
+        calls.append(url)
+        return {"status": 200,
+                "headers": "HTTP/1.1 200 OK\nContent-Type: text/html\n",
+                "body": "<html><body>plain site</body></html>"}
+
+    async def fake_cws(url, **kw):
+        return {"status": 404, "body": "", "content_type": ""}
+
+    monkeypatch.setattr(ca, "curl", fake_curl)
+    monkeypatch.setattr(ca, "curl_with_status", fake_cws)
+    monkeypatch.setattr(ca, "tool_available", lambda name: False)
+    m = CacheAudit(st, {"target": {"domain": "acme.com", "active": False},
+                        "modules": {}, "paths": {}})
+    m.domain = "acme.com"
+    asyncio.run(m.run())
+    assert not any("__nextDataReq" in url for url in calls)

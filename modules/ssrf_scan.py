@@ -38,8 +38,10 @@ from __future__ import annotations
 
 import asyncio as _asyncio
 import json as _json
+import secrets
 
 from core.probe_targets import iter_probe_points, point_request
+from core.redirect_loop import loop_disclosure, make_loop_url
 from modules.base import BaseModule
 from tools.wrappers import curl
 
@@ -94,9 +96,23 @@ class SSRFScan(BaseModule):
             self.state.skip_module(self.id, "no URL-bearing parameters")
             return "skipped"
 
+        redirect_base = str(cfg.get("redirect_loop_base") or "").strip()
+        redirect_enabled = (bool(redirect_base)
+                            and cfg.get("redirect_loop", True) is not False)
+        try:
+            redirect_max = max(1, int(
+                cfg.get("redirect_loop_max_points", 5) or 5))
+        except (TypeError, ValueError):
+            redirect_max = 5
+        try:
+            redirect_hops = max(1, min(20, int(
+                cfg.get("redirect_loop_hops", 9) or 9)))
+        except (TypeError, ValueError):
+            redirect_hops = 9
+
         oob_client = self.oob()
         probed: list[dict] = []
-        if oob_client is None:
+        if oob_client is None and not redirect_enabled:
             self.log("  no OOB channel — parameters recorded untested, "
                      "nothing probed")
             self.state.add_finding(
@@ -122,9 +138,23 @@ class SSRFScan(BaseModule):
             self.state.complete_module(self.id)
             return "done"
 
-        for index, point in enumerate(points):
-            outcome = await self._probe_point(oob_client, point, index)
-            probed.append(outcome)
+        if oob_client is not None:
+            for index, point in enumerate(points):
+                outcome = await self._probe_point(oob_client, point, index)
+                probed.append(outcome)
+
+        redirect_results: list[dict] = []
+        if redirect_enabled:
+            if oob_client is None:
+                redirect_targets = points[:redirect_max]
+            else:
+                redirect_targets = [
+                    item for item in probed
+                    if item.get("grade") in ("silent", "attempted")
+                ][:redirect_max]
+            for index, point in enumerate(redirect_targets):
+                redirect_results.append(await self._probe_redirect_loop(
+                    point, index, redirect_base, redirect_hops))
 
         confirmed = [p for p in probed if p["grade"] == "confirmed"]
         egress = [p for p in probed if p["grade"] == "egress"]
@@ -239,12 +269,118 @@ class SSRFScan(BaseModule):
                 remediation="No action; retest if the endpoint changes.",
             )
 
+        if redirect_results:
+            red_evidence = self.state.add_evidence(
+                self.id, "ssrf_redirect_loop", self.domain,
+                {"results": redirect_results,
+                 "base": redirect_base,
+                 "hops": redirect_hops})
+            for item in redirect_results:
+                if item.get("grade") == "disclosure":
+                    self.state.add_finding(
+                        title="SSRF response disclosure via HTTP redirect loop",
+                        severity="HIGH",
+                        confidence="CONFIRMED",
+                        category="SSRF",
+                        description=(
+                            f"Parameter {item['param']} on {item['url']} "
+                            "made the server follow an HTTP redirect loop "
+                            "and return the final response body: the "
+                            "application leaked the fetched response through "
+                            "its error path."
+                        ),
+                        evidence=[
+                            f"URL: {item['url']}",
+                            f"Parameter: {item['param']}",
+                            f"Loop URL: {item.get('loop_url', '')}",
+                            f"Leak: {item.get('detail', '')}",
+                            f"HTTP status: {item.get('response_status', 0)}",
+                        ],
+                        evidence_refs=[red_evidence],
+                        asset_keys=[f"url:{item['url']}"],
+                        remediation="Do not return fetched upstream bodies "
+                                    "or redirect chains to clients; validate "
+                                    "URLs against an allowlist and block "
+                                    "internal/metadata destinations.",
+                        verified=True,
+                        verification={
+                            "method": "ssrf_redirect_loop_disclosure",
+                            "url": item["url"],
+                            "param": item["param"],
+                            "tag": item.get("tag", ""),
+                        },
+                    )
+                elif item.get("grade") == "chain":
+                    self.state.add_finding(
+                        title="SSRF redirect-loop chain leak (candidate)",
+                        severity="HIGH",
+                        confidence="FIRM",
+                        category="SSRF",
+                        description=(
+                            f"Parameter {item['param']} on {item['url']} "
+                            "returned redirect-chain status lines naming the "
+                            "redirect-loop path. The final canary body was "
+                            "not observed; confirm with a controlled fetch."
+                        ),
+                        evidence=[
+                            f"URL: {item['url']}",
+                            f"Parameter: {item['param']}",
+                            f"Loop URL: {item.get('loop_url', '')}",
+                            f"Leak: {item.get('detail', '')}",
+                        ],
+                        evidence_refs=[red_evidence],
+                        asset_keys=[f"url:{item['url']}"],
+                        remediation="Do not return fetched redirect chains to "
+                                    "clients; allowlist outbound URLs.",
+                        verified=False,
+                        verification={
+                            "method": "ssrf_redirect_loop_chain",
+                            "url": item["url"],
+                            "param": item["param"],
+                            "tag": item.get("tag", ""),
+                        },
+                    )
+
         self.state.complete_module(self.id)
+        redirect_disclosed = sum(
+            1 for item in redirect_results
+            if item.get("grade") in ("disclosure", "chain"))
         self.log(
             f"SSRF: {len(confirmed)} confirmed | {len(egress)} dns-egress | "
-            f"{len(attempted)} attempted | {len(silent)} silent"
+            f"{len(attempted)} attempted | {len(silent)} silent | "
+            f"{redirect_disclosed} redirect-loop leak"
         )
         return "done"
+
+    async def _probe_redirect_loop(self, point: dict, index: int,
+                                   base: str, hops: int) -> dict:
+        tag = f"rl{secrets.token_hex(5)}"
+        loop_url = make_loop_url(base, tag, hops)
+        if not loop_url:
+            return {**point, "grade": "silent", "tag": tag,
+                    "loop_url": "", "detail": "", "response_status": 0}
+        req = point_request(point, loop_url)
+        kwargs = {"output": "full", "timeout": 15}
+        if req.get("method") and req["method"] != "GET":
+            kwargs["method"] = req["method"]
+        if req.get("headers"):
+            kwargs["headers"] = req["headers"]
+        if req.get("data"):
+            kwargs["data"] = req["data"]
+        body = ""
+        status = 0
+        try:
+            result = await curl(req["url"], **kwargs)
+            status = int(result.get("status", 0) or 0)
+            body = str(result.get("body", "") or "")[:50000]
+        except Exception:
+            pass
+        detail = loop_disclosure(body, tag)
+        grade = ("disclosure" if detail == "final body canary"
+                 else "chain" if detail else "silent")
+        return {**point, "grade": grade, "tag": tag,
+                "loop_url": loop_url, "detail": detail,
+                "response_status": status}
 
     async def _probe_point(self, oob_client, point: dict,
                            index: int) -> dict:

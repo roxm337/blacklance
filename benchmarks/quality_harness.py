@@ -40,6 +40,7 @@ TWIN_LABS: dict[str, str] = {
     "race_lab": "business_logic",
     "schemathesis_lab": "api_workflows",
     "ssti_rce_lab": "ssti_rce_scan",
+    "ssrf_redirect_lab": "ssrf_scan",
     "stored_xss_lab": "stored_xss",
     "websocket_lab": "websocket_audit",
 }

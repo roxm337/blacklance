@@ -274,6 +274,77 @@ async def h2c_supported(url: str, timeout: int = 10) -> tuple:
     return await asyncio.to_thread(probe)
 
 
+def h2_connect_headers(authority: str) -> list:
+    """HTTP/2 CONNECT request headers (no :scheme or :path per RFC 7540)."""
+    return [(":method", "CONNECT"), (":authority", str(authority or ""))]
+
+
+def h2_connect_probe(url: str, authority: str = "", timeout: int = 12) -> tuple:
+    """Does the endpoint accept an HTTP/2 CONNECT tunnel to `authority`?
+
+    Returns `(accepted, status, note)`. Only a 2xx response counts; a 400/405
+    rejection is an ordinary negative. The tunnel is closed immediately after
+    the response and no payload is sent through it.
+    """
+    import h2.config
+    import h2.connection
+    import h2.events
+    import time
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "http").lower()
+    if not authority:
+        authority = f"{parsed.hostname}:{parsed.port or (443 if scheme == 'https' else 80)}"
+    try:
+        sock, _host = connection(url, timeout=timeout, alpn=["h2"])
+    except OSError as exc:
+        return False, 0, f"no h2: {exc}"
+    config = h2.config.H2Configuration(
+        client_side=True, header_encoding="utf-8",
+        validate_outbound_headers=False,
+        normalize_outbound_headers=False)
+    conn = h2.connection.H2Connection(config=config)
+    status = 0
+    ended = False
+    try:
+        account_raw_socket(1)
+        conn.initiate_connection()
+        conn.send_headers(1, h2_connect_headers(authority), end_stream=False)
+        sock.sendall(conn.data_to_send())
+        deadline = time.time() + max(2, timeout)
+        while time.time() < deadline and not ended:
+            sock.settimeout(max(0.5, deadline - time.time()))
+            try:
+                data = sock.recv(65535)
+            except (socket.timeout, OSError):
+                break
+            if not data:
+                break
+            for event in conn.receive_data(data):
+                if isinstance(event, h2.events.ResponseReceived)                         and event.stream_id == 1:
+                    status = int(dict(event.headers).get(":status") or 0)
+                elif isinstance(event, (h2.events.StreamEnded,
+                                        h2.events.StreamReset)):
+                    if event.stream_id == 1:
+                        ended = True
+            pending = conn.data_to_send()
+            if pending:
+                sock.sendall(pending)
+    except Exception as exc:  # noqa: BLE001 - protocol error is a negative
+        return False, status, f"CONNECT probe failed: {str(exc)[:160]}"
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    if 200 <= status < 300:
+        return True, status, f"CONNECT accepted (HTTP {status})"
+    if status:
+        return False, status, f"CONNECT rejected (HTTP {status})"
+    return False, 0, "no CONNECT response"
+
+
 async def desync_probe(
     url: str,
     mode: str = "cl_te",

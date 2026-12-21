@@ -255,6 +255,13 @@ RUN GR="v0.121.0" \
  && tar -xzf /tmp/grype.tar.gz -C /usr/local/bin grype && rm /tmp/grype.tar.gz \
  && grype --version 2>&1 | head -n 1
 
+# syft (anchore, Apache-2.0) — SBOM generation consumed by Grype/OSV-Scanner.
+RUN SYFT="v1.55.0" \
+ && case "$TARGETARCH" in arm64) SYFTARCH="arm64" ;; *) SYFTARCH="amd64" ;; esac \
+ && wget -q -O /tmp/syft.tar.gz "https://github.com/anchore/syft/releases/download/${SYFT}/syft_${SYFT#v}_linux_${SYFTARCH}.tar.gz" \
+ && tar -xzf /tmp/syft.tar.gz -C /usr/local/bin syft && rm /tmp/syft.tar.gz \
+ && syft --version 2>&1 | head -n 1
+
 # osv-scanner (Google, Apache-2.0) — OSV.dev source/lockfile/image scanning.
 RUN OSV="v2.7.0" \
  && case "$TARGETARCH" in arm64) OSVARCH="arm64" ;; *) OSVARCH="amd64" ;; esac \
@@ -403,7 +410,7 @@ RUN for bin in nmap naabu nuclei ffuf httpx subfinder amass dnsx gau katana \
     subzy assetfinder waybackurls anew qsreplace gf chromium \
     jsluice Gxss uro gitleaks graphql-cop interactsh-client \
     kr semgrep schemathesis wcvs clairvoyance grpcurl dnsreaper phpggc \
-    ysoserial prowler trivy grype osv-scanner checkov \
+    ysoserial prowler trivy grype osv-scanner syft checkov \
     dig whois curl openssl; do \
     command -v "$bin" >/dev/null || echo "WARN: $bin not on PATH"; done; true
 

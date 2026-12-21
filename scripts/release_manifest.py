@@ -60,6 +60,7 @@ TOOL_LICENSES = {
     "trivy": "Apache-2.0",
     "grype": "Apache-2.0",
     "osv-scanner": "Apache-2.0",
+    "syft": "Apache-2.0",
     "prowler": "Apache-2.0",
     "checkov": "Apache-2.0",
     "sqlmap": "GPL-2.0",

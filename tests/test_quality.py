@@ -148,3 +148,4 @@ def test_stored_xss_twin_lab_is_registered():
     assert TWIN_LABS["lfi_rce_lab"] == "lfi_rce_scan"
     assert TWIN_LABS["orm_leak_lab"] == "orm_leak_scan"
     assert TWIN_LABS["ssti_rce_lab"] == "ssti_rce_scan"
+    assert TWIN_LABS["ssrf_redirect_lab"] == "ssrf_scan"

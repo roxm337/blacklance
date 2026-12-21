@@ -713,12 +713,16 @@ modules:
     wcvs: true
     wcvs_max_targets: 1             # crawler disabled; one URL per run default
     wcvs_timeout: 300
+    nextjs_internal: true           # CVE-2024-46982 x-now-route-matches probe
+    nextjs_max_targets: 2
 
   http_smuggling:
     enabled: true
     te_cl: true                     # also try the TE.CL framing disagreement
-    h2: true                        # H2.CL/H2.TE when ALPN negotiates h2
+    h2: true                        # H2.CL/H2.TE/H2.dup-CL when ALPN negotiates h2
     h2c: true                       # ...and over cleartext prior-knowledge h2c
+    h2_connect: false               # OPT-IN: probe HTTP/2 CONNECT tunnel acceptance
+    h2_connect_authority: ""        # empty = target host:port; set internal target to test
     max_te_variants: 0              # Transfer-Encoding obfuscations (0 = all)
     # smugglex widens the candidate surface (H2/h2c/TE). Never confirms:
     # core/http_smuggle.py is the sole prover. Admitted through opsec as a
@@ -776,14 +780,17 @@ modules:
     max_targets: 0
 
   supplied_audit:
-    # Prowler / Trivy / Grype / OSV-Scanner / Checkov — only run when the
-    # operator supplies cloud credentials or IaC/artifact targets. Out of
+    # Prowler / Syft / Trivy / Grype / OSV-Scanner / Checkov — only run when
+    # the operator supplies cloud credentials or IaC/artifact targets. Out of
     # scope for a pure domain bug bounty (the module skips cleanly).
     enabled: true
     prowler_provider: ""          # aws|azure|gcp; empty skips Prowler
     prowler_profile: ""
     prowler_extra_args: []
     prowler_timeout: 600
+    syft_targets: []              # paths/images to turn into SBOMs
+    syft_format: cyclonedx-json   # cyclonedx-json|spdx-json|syft-json
+    syft_timeout: 300
     trivy_targets: []             # paths or image names
     trivy_scan_type: fs           # fs|image|repo|config|sbom
     trivy_timeout: 300
@@ -897,6 +904,11 @@ modules:
     max_points: 0  # URL parameters probed per run (cap 30)
     params: []                   # empty = built-in URL-param names
     # params: ["url", "src"]     # override the built-in URL-param names
+    # Redirect-loop disclosure oracle: host core.redirect_loop and set base.
+    redirect_loop: true
+    redirect_loop_base: ""       # e.g. https://loop.example
+    redirect_loop_max_points: 5
+    redirect_loop_hops: 9        # 302..310 then canary body
 
   ssti_scan:
     max_points: 0  # template-injection points probed per run

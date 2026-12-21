@@ -45,7 +45,7 @@ DOCKER_TOOLS = frozenset({
     "jsluice", "gxss", "uro", "gitleaks", "graphql-cop",
     "interactsh-client", "kr", "semgrep", "schemathesis", "wcvs",
     "smugglex", "clairvoyance", "grpcurl", "dnsreaper", "phpggc", "ysoserial",
-    "prowler", "trivy", "checkov", "grype", "osv-scanner",
+    "prowler", "trivy", "checkov", "grype", "osv-scanner", "syft",
 })
 
 _BACKEND = {
@@ -352,7 +352,7 @@ def tools_available() -> dict:
         "dalfox", "sqlmap", "corsy", "smuggler", "openredirex",
         "kr", "semgrep", "schemathesis", "wcvs", "smugglex", "clairvoyance",
         "grpcurl", "dnsreaper", "phpggc", "ysoserial",
-        "prowler", "trivy", "checkov", "grype", "osv-scanner",
+        "prowler", "trivy", "checkov", "grype", "osv-scanner", "syft",
     ]
     return {t: tool_available(t) for t in tools}
 
@@ -2123,9 +2123,15 @@ def parse_grype_report(data) -> list:
             target = str(artifact.get("name") or "")
         severity = sev_map.get(
             str(vuln.get("severity") or "UNKNOWN").upper(), "INFO")
+        related = match.get("relatedVulnerabilities") or []
+        aliases = sorted({
+            str(item.get("id")) for item in related
+            if isinstance(item, dict) and item.get("id")
+        })
         out.append({
             "kind": "vulnerability",
             "id": str(vuln.get("id") or ""),
+            "aliases": aliases,
             "title": str(vuln.get("id") or ""),
             "severity": severity,
             "target": target,
@@ -2348,6 +2354,53 @@ async def grype_scan(target: str, output_dir: str = "reports",
         "available": True,
         "results": results,
         "report_file": str(path) if path.exists() else "",
+        "exit_code": result.get("exit_code"),
+        "stderr": str(result.get("stderr", "") or "")[:5000],
+        "error": result.get("error"),
+    }
+
+
+async def syft_scan(target: str, output_dir: str = "reports",
+                     timeout: int = 300,
+                     sbom_format: str = "cyclonedx-json") -> dict:
+    """Generate an SBOM for a supplied path, image, or archive with Syft."""
+    if not tool_available("syft"):
+        return {"available": False, "sbom_file": "", "components": 0,
+                "error": "missing"}
+    target = str(target or "").strip()
+    if not target:
+        return {"available": False, "sbom_file": "", "components": 0,
+                "error": "target is required"}
+    sbom_format = str(sbom_format or "cyclonedx-json").strip().lower()
+    if sbom_format not in ("cyclonedx-json", "spdx-json", "syft-json"):
+        return {"available": False, "sbom_file": "", "components": 0,
+                "error": "unsupported SBOM format"}
+    out = Path(output_dir)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "sbom_file": "", "components": 0,
+                "error": f"output dir: {exc}"}
+    suffix = {"cyclonedx-json": "cdx.json", "spdx-json": "spdx.json",
+              "syft-json": "syft.json"}[sbom_format]
+    path = out / f"syft_{secrets.token_hex(6)}.{suffix}"
+    args = ["syft", target, "-o", f"{sbom_format}={path.as_posix()}"]
+    result = await run_command(args, timeout=timeout)
+    components = 0
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8",
+                                             errors="replace"))
+            if isinstance(data, dict):
+                components = len(data.get("components")
+                                 or data.get("artifacts") or [])
+        except (OSError, ValueError):
+            components = 0
+    return {
+        "available": True,
+        "sbom_file": str(path) if path.exists() else "",
+        "format": sbom_format,
+        "components": components,
         "exit_code": result.get("exit_code"),
         "stderr": str(result.get("stderr", "") or "")[:5000],
         "error": result.get("error"),

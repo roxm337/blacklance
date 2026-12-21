@@ -59,7 +59,8 @@
     "wpscan": "4.2.1",
     "ysoserial": "v1.36",
     "grype": "v0.121.0",
-    "osv-scanner": "v2.7.0"
+    "osv-scanner": "v2.7.0",
+    "syft": "v1.55.0"
   },
   "templates": {
     "nuclei-templates": "v10.5.4",
