@@ -507,6 +507,7 @@ def parse_nuclei_jsonl(text: str) -> List[dict]:
         info = item.get("info") or {}
         parsed.append({
             "template_id": item.get("template-id", ""),
+            "template_path": item.get("template-path", item.get("template_path", "")),
             "name": info.get("name", ""),
             "severity": str(info.get("severity", "info")).upper(),
             "type": item.get("type", ""),

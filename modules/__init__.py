@@ -62,6 +62,7 @@ from .ssti_rce_scan import SSTIRCEScan
 from .lfi_rce_scan import LFIRCEScan
 from .command_injection_scan import CommandInjectionScan
 from .deserialization_scan import DeserializationScan
+from .orm_leak_scan import ORMLeakScan
 from .dom_xss_scan import DomXSSScan
 from .upload_audit import UploadAudit
 from .auth_audit import AuthAudit
@@ -628,6 +629,13 @@ MODULE_REGISTRY = {
         "class": DeserializationScan,
         "stage": 5,
         "detectability": "high",
+        "depends_on": ["parameter_discovery"],
+        "active": True,
+    },
+    "orm_leak_scan": {
+        "class": ORMLeakScan,
+        "stage": 5,
+        "detectability": "medium",
         "depends_on": ["parameter_discovery"],
         "active": True,
     },

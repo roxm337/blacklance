@@ -36,6 +36,7 @@ TWIN_LABS: dict[str, str] = {
     "lfi_rce_lab": "lfi_rce_scan",
     "mcp_lab": "mcp_audit",
     "orm_lab": "orm_filter_audit",
+    "orm_leak_lab": "orm_leak_scan",
     "race_lab": "business_logic",
     "schemathesis_lab": "api_workflows",
     "ssti_rce_lab": "ssti_rce_scan",

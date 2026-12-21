@@ -3,8 +3,9 @@
 import re
 import time
 
+from core.nuclei_template_audit import audit_template_file
 from modules.base import BaseModule
-from tools.external import (nuclei_scan, nuclei_multi, nuclei_templates_info,
+from tools.external import (nuclei_scan, nuclei_templates_info,
                             nuclei_update_templates, tool_available)
 
 
@@ -394,7 +395,19 @@ class NucleiScan(BaseModule):
             if severity in ("HIGH", "CRITICAL"):
                 template_severity = severity
                 confirmed, validation_note = (False, "")
-                if validated < 5:
+                template_audit = None
+                if self._cfg().get("template_audit", True) is not False:
+                    template_path = str(match.get("template_path") or "")
+                    if template_path:
+                        template_audit = audit_template_file(template_path)
+                weak_template = bool(template_audit
+                                     and template_audit.get("weak"))
+                if weak_template:
+                    rules = ", ".join(
+                        w.get("rule", "") for w in
+                        template_audit.get("warnings", []))
+                    validation_note = f"weak matcher audit: {rules}"
+                elif validated < 5:
                     validated += 1
                     confirmed, validation_note = await self._revalidate_match(
                         match, rate_limit)
@@ -403,6 +416,34 @@ class NucleiScan(BaseModule):
                 # candidate and is downgraded to MEDIUM.
                 effective_severity = (template_severity if confirmed
                                       else "MEDIUM")
+                description = (
+                    f"Nuclei template {match.get('template_id')} matched at "
+                    f"{match.get('matched_at')}"
+                    f"{' twice independently' if confirmed else ''}."
+                )
+                if weak_template:
+                    description += (
+                        " Weak matcher audit flagged this template; it was "
+                        "not promoted to CONFIRMED and stays a candidate.")
+                elif not confirmed:
+                    description += (
+                        " Single scanner match — downgraded to MEDIUM "
+                        "until independently confirmed.")
+                evidence = [
+                    f"Template: {match.get('template_id')}",
+                    f"Matched: {match.get('matched_at')}",
+                    f"Type: {match.get('type', 'http')}",
+                    f"Revalidation: {validation_note}",
+                ]
+                if template_audit and template_audit.get("warnings"):
+                    evidence.append(
+                        "Template audit: " + "; ".join(
+                            f"{w.get('rule')}: {w.get('message')}"
+                            for w in template_audit.get("warnings", [])))
+                if match.get("template_path"):
+                    evidence.append(f"Template path: {match['template_path']}")
+                if match.get("curl_command"):
+                    evidence.append(f"Curl: {match['curl_command'][:200]}")
                 self.state.add_finding(
                     title=(f"Nuclei [{template_severity}"
                            f"{'' if confirmed else ' candidate'}]: "
@@ -410,21 +451,8 @@ class NucleiScan(BaseModule):
                     severity=effective_severity,
                     confidence="CONFIRMED" if confirmed else "FIRM",
                     category="Vulnerability Scan",
-                    description=(
-                        f"Nuclei template {match.get('template_id')} matched at "
-                        f"{match.get('matched_at')}"
-                        f"{' twice independently' if confirmed else ''}."
-                        + ("" if confirmed else
-                           " Single scanner match — downgraded to MEDIUM "
-                           "until independently confirmed.")
-                    ),
-                    evidence=[
-                        f"Template: {match.get('template_id')}",
-                        f"Matched: {match.get('matched_at')}",
-                        f"Type: {match.get('type', 'http')}",
-                        f"Revalidation: {validation_note}",
-                    ] + ([f"Curl: {match['curl_command'][:200]}"]
-                         if match.get("curl_command") else []),
+                    description=description,
+                    evidence=evidence,
                     evidence_refs=[evidence_id],
                     remediation="Review matched template, validate exploitability, apply vendor fix.",
                     asset_keys=[f"webapp:{target_url}"],

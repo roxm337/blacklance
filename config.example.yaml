@@ -931,6 +931,14 @@ modules:
     sleep_seconds: 6             # delay for the pickle timing oracle
     require_identity: false      # true = only run with a verified session
 
+  orm_leak_scan:
+    enabled: true
+    max_surfaces: 8              # collection/filter surfaces probed per run
+    max_probes: 40               # request budget for the predicate differential
+    sensitive_fields: []         # empty = built-in password/token/salt list
+    filter_params: []            # empty = q/filter/search/where/query
+    require_identity: false      # true = only run with a verified session
+
   nosql_scan:
     max_points: 0  # NoSQL-injection points probed per run
 
@@ -1071,6 +1079,7 @@ modules:
     per_cve: true
     per_cve_max: 0
     per_cve_seconds: 90
+    template_audit: true          # weak matcher audit blocks CONFIRMED promotion
 
   xss_scan:
     max_points: 0              # 0 = every point; positive caps the pass
