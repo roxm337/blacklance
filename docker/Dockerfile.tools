@@ -247,6 +247,21 @@ RUN TR="v0.77.0" \
  && tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy && rm /tmp/trivy.tar.gz \
  && trivy --version 2>&1 | head -n 1
 
+# grype (anchore, Apache-2.0) — supplied path/image/SBOM vulnerability
+# matching with EPSS/KEV-aware JSON output; candidate-only in the module.
+RUN GR="v0.121.0" \
+ && case "$TARGETARCH" in arm64) GRARCH="arm64" ;; *) GRARCH="amd64" ;; esac \
+ && wget -q -O /tmp/grype.tar.gz "https://github.com/anchore/grype/releases/download/${GR}/grype_${GR#v}_linux_${GRARCH}.tar.gz" \
+ && tar -xzf /tmp/grype.tar.gz -C /usr/local/bin grype && rm /tmp/grype.tar.gz \
+ && grype --version 2>&1 | head -n 1
+
+# osv-scanner (Google, Apache-2.0) — OSV.dev source/lockfile/image scanning.
+RUN OSV="v2.7.0" \
+ && case "$TARGETARCH" in arm64) OSVARCH="arm64" ;; *) OSVARCH="amd64" ;; esac \
+ && wget -q -O /tmp/osv-scanner "https://github.com/google/osv-scanner/releases/download/${OSV}/osv-scanner_linux_${OSVARCH}" \
+ && install -m0755 /tmp/osv-scanner /usr/local/bin/osv-scanner && rm /tmp/osv-scanner \
+ && osv-scanner --version 2>&1 | head -n 1
+
 # prowler + checkov — supplied cloud-credential posture and IaC scanning.
 # Separate venvs so their cloud SDK dependency trees do not collide.
 RUN python3 -m venv /opt/venv-prowler \
@@ -388,7 +403,7 @@ RUN for bin in nmap naabu nuclei ffuf httpx subfinder amass dnsx gau katana \
     subzy assetfinder waybackurls anew qsreplace gf chromium \
     jsluice Gxss uro gitleaks graphql-cop interactsh-client \
     kr semgrep schemathesis wcvs clairvoyance grpcurl dnsreaper phpggc \
-    ysoserial prowler trivy checkov \
+    ysoserial prowler trivy grype osv-scanner checkov \
     dig whois curl openssl; do \
     command -v "$bin" >/dev/null || echo "WARN: $bin not on PATH"; done; true
 

@@ -16,6 +16,8 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlparse
 from typing import List, Optional
 
+from core.cve_sources import _fixed_versions as _osv_fixed_versions
+from core.cve_sources import _severity_of as _osv_severity
 from core.deadline import clamp_timeout as _clamp_timeout
 from core.deadline import deadline_reached as _deadline_reached
 from core.results import note_wire
@@ -43,7 +45,7 @@ DOCKER_TOOLS = frozenset({
     "jsluice", "gxss", "uro", "gitleaks", "graphql-cop",
     "interactsh-client", "kr", "semgrep", "schemathesis", "wcvs",
     "smugglex", "clairvoyance", "grpcurl", "dnsreaper", "phpggc", "ysoserial",
-    "prowler", "trivy", "checkov",
+    "prowler", "trivy", "checkov", "grype", "osv-scanner",
 })
 
 _BACKEND = {
@@ -350,7 +352,7 @@ def tools_available() -> dict:
         "dalfox", "sqlmap", "corsy", "smuggler", "openredirex",
         "kr", "semgrep", "schemathesis", "wcvs", "smugglex", "clairvoyance",
         "grpcurl", "dnsreaper", "phpggc", "ysoserial",
-        "prowler", "trivy", "checkov",
+        "prowler", "trivy", "checkov", "grype", "osv-scanner",
     ]
     return {t: tool_available(t) for t in tools}
 
@@ -2092,6 +2094,103 @@ def parse_trivy_report(data) -> list:
     return out
 
 
+def parse_grype_report(data) -> list:
+    """Flatten Grype native JSON matches into candidate vulnerability rows."""
+    if not isinstance(data, dict):
+        return []
+    sev_map = {"CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM",
+               "LOW": "LOW", "NEGLIGIBLE": "LOW", "UNKNOWN": "INFO"}
+    out = []
+    for match in data.get("matches") or []:
+        if not isinstance(match, dict):
+            continue
+        vuln = match.get("vulnerability") or {}
+        artifact = match.get("artifact") or {}
+        if not isinstance(vuln, dict) or not isinstance(artifact, dict):
+            continue
+        details = match.get("matchDetails") or []
+        match_types = [
+            str(item.get("type") or "") for item in details
+            if isinstance(item, dict) and item.get("type")
+        ]
+        fix = vuln.get("fix") if isinstance(vuln.get("fix"), dict) else {}
+        locations = artifact.get("locations") or []
+        target = ""
+        if locations and isinstance(locations[0], dict):
+            target = str(locations[0].get("path") or "")
+        if not target:
+            target = str(artifact.get("name") or "")
+        severity = sev_map.get(
+            str(vuln.get("severity") or "UNKNOWN").upper(), "INFO")
+        out.append({
+            "kind": "vulnerability",
+            "id": str(vuln.get("id") or ""),
+            "title": str(vuln.get("id") or ""),
+            "severity": severity,
+            "target": target,
+            "package": str(artifact.get("name") or ""),
+            "installed": str(artifact.get("version") or ""),
+            "fixed": ", ".join(str(v) for v in (fix.get("versions") or [])
+                               if v),
+            "fix_state": str(fix.get("state") or ""),
+            "match_type": ", ".join(sorted(set(match_types))),
+            "data_source": str(vuln.get("dataSource") or ""),
+            "namespace": str(vuln.get("namespace") or ""),
+            "risk": vuln.get("risk") or 0,
+            "description": str(vuln.get("description") or "")[:800],
+        })
+    return out
+
+
+def parse_osv_scanner_report(data) -> list:
+    """Flatten OSV-Scanner v2 JSON results into candidate vulnerability rows."""
+    if not isinstance(data, dict):
+        return []
+    sev_map = {"CRITICAL": "CRITICAL", "HIGH": "HIGH", "MEDIUM": "MEDIUM",
+               "LOW": "LOW", "UNKNOWN": "INFO"}
+    out = []
+    for result in data.get("results") or []:
+        if not isinstance(result, dict):
+            continue
+        source = result.get("source") or {}
+        target = str(source.get("path") or "") if isinstance(source, dict) else ""
+        source_type = str(source.get("type") or "") if isinstance(source, dict) else ""
+        for package_entry in result.get("packages") or []:
+            if not isinstance(package_entry, dict):
+                continue
+            package = package_entry.get("package") or {}
+            if not isinstance(package, dict):
+                continue
+            name = str(package.get("name") or "")
+            version = str(package.get("version") or "")
+            ecosystem = str(package.get("ecosystem") or "")
+            for vuln in package_entry.get("vulnerabilities") or []:
+                if not isinstance(vuln, dict):
+                    continue
+                vuln_id = str(vuln.get("id") or "")
+                aliases = [str(a) for a in (vuln.get("aliases") or []) if a]
+                cves = [a for a in aliases if a.upper().startswith("CVE-")]
+                severity = _osv_severity(vuln)
+                fixed = _osv_fixed_versions(vuln)
+                out.append({
+                    "kind": "vulnerability",
+                    "id": vuln_id,
+                    "title": str(vuln.get("summary") or vuln_id),
+                    "severity": sev_map.get(severity.upper(), "INFO"),
+                    "target": target,
+                    "source_type": source_type,
+                    "package": name,
+                    "installed": version,
+                    "ecosystem": ecosystem,
+                    "aliases": aliases,
+                    "cve": cves[0] if cves else "",
+                    "fixed": ", ".join(fixed),
+                    "description": str(vuln.get("details")
+                                       or vuln.get("summary") or "")[:800],
+                })
+    return out
+
+
 def parse_checkov_report(data) -> list:
     """Flatten Checkov failed checks."""
     reports = data if isinstance(data, list) else [data]
@@ -2210,6 +2309,107 @@ async def trivy_scan(target: str, scan_type: str = "fs",
         "available": True,
         "results": results,
         "report_file": str(path) if path.exists() else "",
+        "exit_code": result.get("exit_code"),
+        "stderr": str(result.get("stderr", "") or "")[:5000],
+        "error": result.get("error"),
+    }
+
+
+async def grype_scan(target: str, output_dir: str = "reports",
+                     timeout: int = 300) -> dict:
+    """Run Grype against a supplied path, image, or SBOM; candidate-only."""
+    if not tool_available("grype"):
+        return {"available": False, "results": [], "error": "missing"}
+    target = str(target or "").strip()
+    if not target:
+        return {"available": False, "results": [], "error": "target is required"}
+    out = Path(output_dir)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "results": [],
+                "error": f"output dir: {exc}"}
+    path = out / f"grype_{secrets.token_hex(6)}.json"
+    args = ["grype", target, "-o", "json", "--file", path.as_posix(),
+            "--quiet"]
+    result = await run_command(args, timeout=timeout)
+    data = None
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8",
+                                             errors="replace"))
+        except (OSError, ValueError):
+            data = None
+    if data is None:
+        data = _extract_json(str(result.get("stdout", "") or ""))
+    results = parse_grype_report(data) if data is not None else []
+    return {
+        "available": True,
+        "results": results,
+        "report_file": str(path) if path.exists() else "",
+        "exit_code": result.get("exit_code"),
+        "stderr": str(result.get("stderr", "") or "")[:5000],
+        "error": result.get("error"),
+    }
+
+
+async def osv_scanner_scan(target: str, scan_type: str = "auto",
+                           output_dir: str = "reports",
+                           timeout: int = 300) -> dict:
+    """Run OSV-Scanner v2 against a supplied source path, lockfile, or image."""
+    if not tool_available("osv-scanner"):
+        return {"available": False, "results": [], "error": "missing"}
+    target = str(target or "").strip()
+    if not target:
+        return {"available": False, "results": [], "error": "target is required"}
+    scan_type = str(scan_type or "auto").strip().lower()
+    if scan_type not in ("auto", "source", "image"):
+        return {"available": False, "results": [],
+                "error": "unsupported scan type"}
+    out = Path(output_dir)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return {"available": False, "results": [],
+                "error": f"output dir: {exc}"}
+    path = out / f"osv_{secrets.token_hex(6)}.json"
+    target_path = Path(target)
+    args = ["osv-scanner", "scan"]
+    if scan_type == "image":
+        args += ["image"]
+    elif scan_type == "auto" and target_path.exists():
+        scan_type = "source"
+    elif scan_type == "auto":
+        # Remote image names are accepted only when explicitly typed image.
+        return {"available": False, "results": [],
+                "error": "source path not found; use scan_type=image for images"}
+    if scan_type == "source":
+        if not target_path.exists():
+            return {"available": False, "results": [],
+                    "error": "source path not found"}
+        args += ["--format", "json", "--output-file", path.as_posix()]
+        if target_path.is_file():
+            args += ["-L", target]
+        else:
+            args += ["-r", target]
+    else:
+        args += ["--format", "json", "--output-file", path.as_posix(), target]
+    result = await run_command(args, timeout=timeout)
+    data = None
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8",
+                                             errors="replace"))
+        except (OSError, ValueError):
+            data = None
+    if data is None:
+        data = _extract_json(str(result.get("stdout", "") or ""))
+    results = parse_osv_scanner_report(data) if data is not None else []
+    return {
+        "available": True,
+        "results": results,
+        "report_file": str(path) if path.exists() else "",
+        "scan_type": scan_type,
         "exit_code": result.get("exit_code"),
         "stderr": str(result.get("stderr", "") or "")[:5000],
         "error": result.get("error"),

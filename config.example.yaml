@@ -776,9 +776,9 @@ modules:
     max_targets: 0
 
   supplied_audit:
-    # Prowler / Trivy / Checkov — only run when the operator supplies cloud
-    # credentials or IaC/artifact targets. Out of scope for a pure domain
-    # bug bounty (the module skips cleanly).
+    # Prowler / Trivy / Grype / OSV-Scanner / Checkov — only run when the
+    # operator supplies cloud credentials or IaC/artifact targets. Out of
+    # scope for a pure domain bug bounty (the module skips cleanly).
     enabled: true
     prowler_provider: ""          # aws|azure|gcp; empty skips Prowler
     prowler_profile: ""
@@ -787,6 +787,11 @@ modules:
     trivy_targets: []             # paths or image names
     trivy_scan_type: fs           # fs|image|repo|config|sbom
     trivy_timeout: 300
+    grype_targets: []             # paths, image names, or SBOM files
+    grype_timeout: 300
+    osv_targets: []               # source paths, lockfiles, SBOMs, or images
+    osv_scan_type: auto           # auto|source|image
+    osv_timeout: 300
     checkov_paths: []             # IaC directories/files
     checkov_framework: ""
     checkov_timeout: 300

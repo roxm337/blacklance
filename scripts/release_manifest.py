@@ -58,6 +58,8 @@ TOOL_LICENSES = {
     "ysoserial": "BSD-3-Clause",
     "grpcurl": "BSD-3-Clause",
     "trivy": "Apache-2.0",
+    "grype": "Apache-2.0",
+    "osv-scanner": "Apache-2.0",
     "prowler": "Apache-2.0",
     "checkov": "Apache-2.0",
     "sqlmap": "GPL-2.0",

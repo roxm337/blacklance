@@ -76,6 +76,66 @@ PLAYBOOKS = {
         "check": "_check_rails",
         "fixed": "7.2.3.2 / 8.0.5.1 / 8.1.3.1",
     },
+    "react2shell": {
+        "cves": ("CVE-2025-55182",),
+        "cvss": 10.0,
+        "severity": "CRITICAL",
+        "title": "React Server Components React2Shell (CVE-2025-55182)",
+        "check": "_check_react2shell",
+        "fixed": ("React 19.0.1 / 19.1.2 / 19.2.1; Next.js 15.0.5 / "
+                  "15.1.9 / 15.2.6 / 15.3.6 / 15.4.8 / 15.5.7 / 16.0.7"),
+    },
+    "php2shell": {
+        "cves": ("CVE-2026-109618", "CVE-2026-109619"),
+        "cvss": 9.2,
+        "severity": "CRITICAL",
+        "title": "PHP2Shell (CVE-2026-109618 / CVE-2026-109619)",
+        "check": "_check_php2shell",
+        "fixed": "PHP 8.5.12 / 8.4.27 / 8.3.36 / 8.2.35",
+    },
+    "node2shell": {
+        "cves": ("CVE-2026-111497",),
+        "cvss": 9.2,
+        "severity": "CRITICAL",
+        "title": "Brotli / Node2Shell / HTTP2Shell (CVE-2026-111497)",
+        "check": "_check_node2shell",
+        "fixed": ("Brotli 1.0.10 / 1.1.1 / 1.2.1; Node.js 22.23.4 / "
+                  "24.22.1 / 26.12.1"),
+    },
+    "nginx2shell": {
+        "cves": ("CVE-2026-123007", "CVE-2026-123633"),
+        "cvss": 9.2,
+        "severity": "CRITICAL",
+        "title": "NGINX HTTP/2 NGINX2Shell (CVE-2026-123007 / CVE-2026-123633)",
+        "check": "_check_nginx2shell",
+        "fixed": "nginx 1.30.7 stable / 1.31.9 mainline; NGINX Plus 37.0.8.1 / 37.3.0.1",
+    },
+    "ruby2shell": {
+        "cves": ("CVE-2026-132825",),
+        "cvss": 9.8,
+        "severity": "CRITICAL",
+        "title": "Ruby2Shell case-conversion heap overflow (CVE-2026-132825)",
+        "check": "_check_ruby2shell",
+        "fixed": "Ruby 3.3.14 / 3.4.13 / 4.0.10",
+    },
+    "plex2shell": {
+        "cves": ("CVE-2026-96652", "CVE-2026-96654",
+                 "CVE-2026-96655", "CVE-2026-96656"),
+        "cvss": 9.8,
+        "severity": "CRITICAL",
+        "title": "Plex2Shell SSRF-to-RCE chain (CVE-2026-96652/-96654/-96655/-96656)",
+        "check": "_check_plex2shell",
+        "fixed": "Plex Media Server 1.43.3.10861",
+    },
+    "java2shell": {
+        "cves": ("CVE-2026-114938",),
+        "cvss": 9.2,
+        "severity": "CRITICAL",
+        "title": "OpenJDK Java2Shell / Java4Shell Base64 overflow (CVE-2026-114938)",
+        "check": "_check_java2shell",
+        "fixed": ("Java 17.0.21.1 / 21.0.13.1 / 25.0.5.1 / 27.0.1.1; "
+                  "mitigation -XX:UseAVX=2 on x86"),
+    },
 }
 
 
@@ -626,6 +686,504 @@ class CVEValidation(BaseModule):
                 if match:
                     return match.group(1)
         return ""
+
+    # ── 2025-2026 runtime and framework CVEs ─────────────────────
+
+    @staticmethod
+    def _norm_product(value) -> str:
+        return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+    def _known_versions(self) -> dict:
+        """Collect product versions from tech/webapp assets and labels."""
+        versions = {}
+
+        def add(name, value):
+            key = self._norm_product(name)
+            match = re.search(r"\d+(?:\.\d+){1,4}(?:-canary\.\d+)?", str(value or ""))
+            if key and match:
+                versions.setdefault(key, match.group(0))
+
+        for asset_type in ("webapp", "tech_stack", "service", "technology"):
+            for asset in self.state.get_assets_by_type(asset_type):
+                attrs = asset.get("attrs") or {}
+                for mapping_key in ("product_versions", "versions"):
+                    mapping = attrs.get(mapping_key)
+                    if isinstance(mapping, dict):
+                        for name, version in mapping.items():
+                            add(name, version)
+                for field, name in (
+                    ("php_version", "php"), ("ruby_version", "ruby"),
+                    ("java_version", "java"), ("node_version", "node"),
+                    ("next_version", "nextjs"), ("react_version", "react"),
+                    ("nginx_version", "nginx"), ("brotli_version", "brotli"),
+                    ("plex_version", "plex"),
+                ):
+                    if attrs.get(field):
+                        add(name, attrs.get(field))
+                blob = " ".join(str(item) for item in [
+                    asset.get("value", ""), attrs.get("server", ""),
+                    attrs.get("framework", ""), attrs.get("version", ""),
+                    attrs.get("versions", ""), *(attrs.get("labels") or []),
+                ])
+                for name, pattern in (
+                    ("php", r"\bphp[/\s-]+v?(\d+(?:\.\d+){1,3})"),
+                    ("nginx", r"\bnginx[/\s-]+v?(\d+(?:\.\d+){1,3})"),
+                    ("nextjs", r"\bnext(?:\.js)?[/\s-]+v?(\d+(?:\.\d+){1,3}(?:-canary\.\d+)?)"),
+                    ("ruby", r"\bruby[/\s-]+v?(\d+(?:\.\d+){1,3})"),
+                    ("java", r"\b(?:java|openjdk|jdk)[/\s-]+v?(\d+(?:\.\d+){1,3})"),
+                    ("node", r"\bnode(?:\.js)?[/\s-]+v?(\d+(?:\.\d+){1,3})"),
+                    ("brotli", r"\bbrotli[/\s-]+v?(\d+(?:\.\d+){1,3})"),
+                    ("plex", r"\bplex(?:\s*media\s*server)?[/\s-]+v?(\d+(?:\.\d+){2,4})"),
+                ):
+                    match = re.search(pattern, blob, re.I)
+                    if match:
+                        add(name, match.group(1))
+        return versions
+
+    def _version_for(self, versions: dict, *names) -> str:
+        for name in names:
+            found = versions.get(self._norm_product(name))
+            if found:
+                return found
+        return ""
+
+    async def _root_response(self) -> tuple:
+        result = await self._get("/", timeout=10)
+        return (result.get("headers") or "", result.get("body") or "")
+
+    @staticmethod
+    def _next_affected(version: str) -> bool:
+        low = str(version or "").lower()
+        if low.startswith("14.3.0-canary."):
+            try:
+                return int(low.rsplit(".", 1)[-1]) >= 77
+            except ValueError:
+                return False
+        if low.startswith("15.6.0-canary."):
+            try:
+                return int(low.rsplit(".", 1)[-1]) < 58
+            except ValueError:
+                return False
+        if low.startswith("16.1.0-canary."):
+            try:
+                return int(low.rsplit(".", 1)[-1]) < 12
+            except ValueError:
+                return False
+        fixed_by_branch = {
+            "15.0": "15.0.5", "15.1": "15.1.9", "15.2": "15.2.6",
+            "15.3": "15.3.6", "15.4": "15.4.8", "15.5": "15.5.7",
+            "16.0": "16.0.7",
+        }
+        parsed = parse_version(version)
+        if not parsed or len(parsed) < 3:
+            return False
+        branch = f"{parsed[0]}.{parsed[1]}"
+        fixed = fixed_by_branch.get(branch)
+        if not fixed:
+            return False
+        return _in_range(version, f"{branch}.0", fixed)
+
+    @staticmethod
+    def _rsc_affected(version: str) -> bool:
+        parsed = parse_version(version)
+        if not parsed or len(parsed) < 3 or parsed[0] != 19:
+            return False
+        if parsed[1] == 0:
+            return _in_range(version, "19.0.0", "19.0.1")
+        if parsed[1] == 1:
+            return _in_range(version, "19.1.0", "19.1.2")
+        if parsed[1] == 2:
+            return _in_range(version, "19.2.0", "19.2.1")
+        return False
+
+    async def _check_react2shell(self) -> dict:
+        versions = self._known_versions()
+        next_version = self._version_for(versions, "next", "nextjs", "next.js")
+        if not next_version:
+            headers, _body = await self._root_response()
+            server = _header(headers, "X-Powered-By")
+            match = re.search(r"next\.js[/\s-]+v?(\d+(?:\.\d+){1,3})",
+                              server, re.I)
+            next_version = match.group(1) if match else ""
+        rsc_versions = {
+            name: self._version_for(versions, name)
+            for name in ("reactserverdomwebpack", "reactserverdomparcel",
+                         "reactserverdomturbopack")
+        }
+        rsc_versions = {k: v for k, v in rsc_versions.items() if v}
+        if next_version and self._next_affected(next_version):
+            return {
+                "status": "version",
+                "severity": "CRITICAL",
+                "title": (f"Next.js {next_version} is in the React2Shell "
+                          "affected range (CVE-2025-55182)"),
+                "description": (
+                    f"The fingerprint reports Next.js {next_version}. "
+                    "Next.js App Router releases from 14.3.0-canary.77 and "
+                    "15.x/16.x before the patched builds include the "
+                    "vulnerable React Server Components packages "
+                    "(react-server-dom-webpack/parcel/turbopack 19.0.0, "
+                    "19.1.0/1, 19.2.0). A crafted RSC request can reach "
+                    "unsafe deserialization and execute code. This is a "
+                    "version match only; confirm the App Router is used and "
+                    "the package is reachable before reporting."),
+                "evidence": [f"Next.js version: {next_version}"],
+                "verification": {
+                    "method": "nextjs_version_range",
+                    "observed": next_version,
+                    "affected": ">=14.3.0-canary.77, 15.x, 16.x before fixes",
+                },
+                "remediation": (
+                    "Upgrade Next.js to 15.0.5 / 15.1.9 / 15.2.6 / 15.3.6 / "
+                    "15.4.8 / 15.5.7 / 16.0.7 (or later), or downgrade 14.3 "
+                    "canaries to 14.3.0-canary.76; rotate application secrets "
+                    "if an unpatched instance was exposed."),
+            }
+        if rsc_versions:
+            for name, version in rsc_versions.items():
+                if self._rsc_affected(version):
+                    return {
+                        "status": "version",
+                        "severity": "CRITICAL",
+                        "title": (f"{name} {version} is affected by "
+                                  "React2Shell (CVE-2025-55182)"),
+                        "description": (
+                            f"The fingerprint reports {name} {version}, one "
+                            "of the React Server Components packages listed "
+                            "as vulnerable to unsafe RSC deserialization. "
+                            "A crafted request can execute code; this is a "
+                            "version match, not a live exploitation proof."),
+                        "evidence": [f"{name}: {version}"],
+                        "verification": {
+                            "method": "react_rsc_version_range",
+                            "observed": version,
+                            "package": name,
+                        },
+                        "remediation": (
+                            "Upgrade to React 19.0.1 / 19.1.2 / 19.2.1 or "
+                            "the framework's patched release."),
+                    }
+        if not next_version and not rsc_versions:
+            return {"status": "unknown",
+                    "detail": "Next.js/React Server Components not detected"}
+        return {"status": "clear",
+                "detail": f"Next.js {next_version or '?'} / RSC packages outside affected ranges"}
+
+    @staticmethod
+    def _php_affected(version: str) -> bool:
+        parsed = parse_version(version)
+        if not parsed:
+            return False
+        fixed = {8: {5: "8.5.12", 4: "8.4.27", 3: "8.3.36", 2: "8.2.35"}}
+        major, minor = parsed[0], parsed[1] if len(parsed) > 1 else 0
+        if major == 8 and minor in fixed[8]:
+            return _versions_lt(version, fixed[8][minor])
+        if major == 5 and minor < 4:
+            return False
+        if major < 8 or (major == 8 and minor < 2):
+            return True  # EOL branches affected with no upstream fix
+        return False
+
+    async def _check_php2shell(self) -> dict:
+        versions = self._known_versions()
+        version = self._version_for(versions, "php", "phpversion")
+        if not version:
+            headers, _body = await self._root_response()
+            text = " ".join([_header(headers, "X-Powered-By"),
+                             _header(headers, "Server")])
+            match = re.search(r"php[/\s-]+v?(\d+\.\d+(?:\.\d+)?)", text, re.I)
+            version = match.group(1) if match else ""
+        if not version:
+            if self._tech_label("php"):
+                return {"status": "unknown",
+                        "detail": "PHP detected but version not exposed"}
+            return {"status": "unknown", "detail": "PHP not detected"}
+        if not self._php_affected(version):
+            return {"status": "clear",
+                    "detail": f"PHP {version} is patched or outside known branches"}
+        return {
+            "status": "version",
+            "severity": "CRITICAL",
+            "title": f"PHP {version} is affected by PHP2Shell (CVE-2026-109618/-109619)",
+            "description": (
+                f"The fingerprint reports PHP {version}. PHP2Shell covers "
+                "out-of-memory corruption and stale request-global state in "
+                "PHP web SAPIs: Apache mod_php is highest risk and can be "
+                "triggered before application code runs; PHP-FPM, php-cgi, "
+                "FrankenPHP and LiteSpeed are also listed. The request-level "
+                "exploit is not sent by this module; this is a version match "
+                "and must be confirmed against the running SAPI."),
+            "evidence": [f"PHP version: {version}"],
+            "verification": {
+                "method": "php_version_range",
+                "observed": version,
+                "affected": "8.5<8.5.12, 8.4<8.4.27, 8.3<8.3.36, 8.2<8.2.35, EOL<=8.1",
+            },
+            "remediation": (
+                "Upgrade to PHP 8.5.12, 8.4.27, 8.3.36 or 8.2.35. If patching "
+                "is delayed, set memory_limit=-1 and a low post_max_size, "
+                "disable session.upload_progress.enabled, and isolate workers."),
+        }
+
+    @staticmethod
+    def _brotli_affected(version: str) -> bool:
+        return (_in_range(version, "1.0.3", "1.0.10")
+                or _in_range(version, "1.1.0", "1.1.1")
+                or _in_range(version, "1.2.0", "1.2.1"))
+
+    @staticmethod
+    def _node_affected(version: str) -> bool:
+        return (_in_range(version, "22.0.0", "22.23.4")
+                or _in_range(version, "24.0.0", "24.22.1")
+                or _in_range(version, "26.0.0", "26.12.1"))
+
+    async def _check_node2shell(self) -> dict:
+        versions = self._known_versions()
+        node = self._version_for(versions, "node", "nodejs", "node.js")
+        brotli = self._version_for(versions, "brotli")
+        affected_node = bool(node and self._node_affected(node))
+        affected_brotli = bool(brotli and self._brotli_affected(brotli))
+        if not affected_node and not affected_brotli:
+            if not node and not brotli:
+                return {"status": "unknown",
+                        "detail": "Node.js/Brotli versions not detected"}
+            return {"status": "clear",
+                    "detail": f"Node.js {node or '?'} / Brotli {brotli or '?'} outside affected ranges"}
+        observed = []
+        if affected_node:
+            observed.append(f"Node.js {node}")
+        if affected_brotli:
+            observed.append(f"Brotli {brotli}")
+        return {
+            "status": "version",
+            "severity": "CRITICAL",
+            "title": "Brotli/Node2Shell affected runtime (CVE-2026-111497)",
+            "description": (
+                "The fingerprint matches the CVE-2026-111497 affected "
+                "Brotli decoder range via " + ", ".join(observed) + ". "
+                "The flaw is in streaming Brotli block-switch handling and "
+                "can be reached through HTTP request decompression, response "
+                "decompression, or non-HTTP file decoders. Denial of service "
+                "is readily reproducible; RCE depends on build and "
+                "mitigations. This is a version match only."),
+            "evidence": observed,
+            "verification": {
+                "method": "brotli_node_version_range",
+                "node": node,
+                "brotli": brotli,
+                "affected_node": affected_node,
+                "affected_brotli": affected_brotli,
+            },
+            "remediation": (
+                "Upgrade Brotli to 1.0.10, 1.1.1 or 1.2.1 and Node.js to "
+                "22.23.4, 24.22.1 or 26.12.1; rebuild every bundled/static "
+                "copy of the decoder."),
+        }
+
+    @staticmethod
+    def _nginx_affected(version: str) -> bool:
+        if _versions_lt(version, "1.9.5"):
+            return False
+        if _versions_lt(version, "1.30.7"):
+            return True
+        return _in_range(version, "1.31.0", "1.31.9")
+
+    async def _check_nginx2shell(self) -> dict:
+        versions = self._known_versions()
+        version = self._version_for(versions, "nginx")
+        if not version:
+            headers, _body = await self._root_response()
+            server = _header(headers, "Server")
+            match = re.search(r"nginx[/\s-]+v?(\d+\.\d+(?:\.\d+)?)",
+                              server, re.I)
+            version = match.group(1) if match else ""
+        if not version:
+            if self._tech_label("nginx"):
+                return {"status": "unknown",
+                        "detail": "nginx detected but version not exposed"}
+            return {"status": "unknown", "detail": "nginx not detected"}
+        if not self._nginx_affected(version):
+            return {"status": "clear",
+                    "detail": f"nginx {version} is patched or outside affected ranges"}
+        return {
+            "status": "version",
+            "severity": "CRITICAL",
+            "title": f"nginx {version} is in the NGINX2Shell affected range (CVE-2026-123007/-123633)",
+            "description": (
+                f"The Server/fingerprint reports nginx {version}. "
+                "CVE-2026-123007 (HTTP/2 send_window integer underflow) "
+                "affects nginx 1.9.5 through 1.31.8 and can reach an "
+                "out-of-bounds copy in the TLS send path; CVE-2026-123633 "
+                "(HTTP/2 use-after-free) affects 1.19.7 through 1.31.8 when "
+                "proxying with low free connection slots. Both require "
+                "HTTP/2 to be enabled. This is a version match only; confirm "
+                "ALPN/HTTP2 and proxy mode."),
+            "evidence": [f"nginx version: {version}"],
+            "verification": {
+                "method": "nginx_version_range",
+                "observed": version,
+                "affected": "1.9.5-1.31.8 (123007); 1.19.7-1.31.8 (123633)",
+                "requires": "HTTP/2 enabled",
+            },
+            "remediation": (
+                "Upgrade nginx Open Source to 1.30.7 stable or 1.31.9 "
+                "mainline (NGINX Plus 37.0.8.1 or 37.3.0.1). Disabling "
+                "HTTP/2 is only a partial mitigation."),
+        }
+
+    @staticmethod
+    def _ruby_affected(version: str) -> bool:
+        parsed = parse_version(version)
+        if not parsed or len(parsed) < 2:
+            return False
+        major, minor = parsed[0], parsed[1]
+        if major == 4 and minor == 0:
+            return _versions_lt(version, "4.0.10")
+        if major == 3 and minor == 4:
+            return _versions_lt(version, "3.4.13")
+        if major == 3 and minor == 3:
+            return _versions_lt(version, "3.3.14")
+        if major > 2 or (major == 2 and minor >= 4):
+            return version < "3.3.0" or (major == 3 and minor < 3)
+        return False
+
+    async def _check_ruby2shell(self) -> dict:
+        versions = self._known_versions()
+        version = self._version_for(versions, "ruby")
+        if not version:
+            return {"status": "unknown",
+                    "detail": "Ruby version not exposed"}
+        if not self._ruby_affected(version):
+            return {"status": "clear",
+                    "detail": f"Ruby {version} is patched or outside affected lines"}
+        return {
+            "status": "version",
+            "severity": "CRITICAL",
+            "title": f"Ruby {version} is in the Ruby2Shell affected range (CVE-2026-132825)",
+            "description": (
+                f"The fingerprint reports Ruby {version}. The ISO-8859-x and "
+                "Windows-125x case-map loops can write one byte past the "
+                "output buffer when the sharp s (0xDF) expands under upcase, "
+                "swapcase, downcase(:fold) or casecmp?. Rails and classic "
+                "Sinatra are reachable in default configurations through "
+                "Rack multipart charset handling and method override. RCE "
+                "has been reported but public exploit details are limited; "
+                "this is a version match only."),
+            "evidence": [f"Ruby version: {version}"],
+            "verification": {
+                "method": "ruby_version_range",
+                "observed": version,
+                "affected": "4.0.0-4.0.9, 3.4.0-3.4.12, 3.3.0-3.3.13, EOL<=3.2 back to 2.4",
+            },
+            "remediation": (
+                "Upgrade to Ruby 4.0.10, 3.4.13 or 3.3.14; migrate EOL Ruby "
+                "lines. Restrict untrusted multipart charset handling and "
+                "review upcase/casecmp? call sites on request data."),
+        }
+
+    @staticmethod
+    def _plex_affected(version: str) -> bool:
+        return _versions_lt(version, "1.43.3.10861")
+
+    async def _check_plex2shell(self) -> dict:
+        versions = self._known_versions()
+        version = self._version_for(versions, "plex", "plexmediaserver",
+                                    "plexmediaServer")
+        if not version:
+            headers, body = await self._root_response()
+            version = (_header(headers, "X-Plex-Version")
+                       or _header(headers, "X-Plex-Server-Version"))
+            if not version:
+                match = re.search(
+                    r"(?:PlexMediaServer|MediaContainer)[^\n]{0,200}?"
+                    r"version=[\"'](\d+\.\d+\.\d+\.\d+)",
+                    body, re.I)
+                if not match:
+                    match = re.search(
+                        r"X-Plex-Version[:\s]+(\d+\.\d+\.\d+\.\d+)",
+                        headers, re.I)
+                version = match.group(1) if match else ""
+        if not version:
+            if self._tech_label("plex"):
+                return {"status": "unknown",
+                        "detail": "Plex detected but version not exposed"}
+            return {"status": "unknown", "detail": "Plex Media Server not detected"}
+        if not self._plex_affected(version):
+            return {"status": "clear",
+                    "detail": f"Plex Media Server {version} is patched"}
+        return {
+            "status": "version",
+            "severity": "CRITICAL",
+            "title": f"Plex Media Server {version} is in the Plex2Shell range (CVE-2026-96652/-96654/-96655/-96656)",
+            "description": (
+                f"The fingerprint reports Plex Media Server {version}, "
+                "below 1.43.3.10861. Plex2Shell chains an unauthenticated "
+                "SSRF in /player/timeline, a loopback agent API pivot, owner "
+                "token theft, a transcoder arbitrary file write, and unsigned "
+                "codec dlopen to execute code. The exploit chain is not sent "
+                "by this module; this is a version match only."),
+            "evidence": [f"Plex Media Server version: {version}"],
+            "verification": {
+                "method": "plex_version_range",
+                "observed": version,
+                "affected_below": "1.43.3.10861",
+            },
+            "remediation": (
+                "Upgrade Plex Media Server to 1.43.3.10861 or later; do not "
+                "expose port 32400 directly while unpatched."),
+        }
+
+    @staticmethod
+    def _java_affected(version: str) -> bool:
+        parsed = parse_version(version)
+        if not parsed or len(parsed) < 2:
+            return False
+        major, minor = parsed[0], parsed[1]
+        if major == 17 and minor == 0:
+            return _in_range(version, "17.0.6", "17.0.21.1")
+        if major == 21:
+            return _versions_lt(version, "21.0.13.1")
+        if major == 25:
+            return _versions_lt(version, "25.0.5.1")
+        if major == 27:
+            return _versions_lt(version, "27.0.1.1")
+        return False
+
+    async def _check_java2shell(self) -> dict:
+        versions = self._known_versions()
+        version = self._version_for(versions, "java", "openjdk", "jdk",
+                                    "jre", "java_version")
+        if not version:
+            return {"status": "unknown",
+                    "detail": "Java runtime version not exposed"}
+        if not self._java_affected(version):
+            return {"status": "clear",
+                    "detail": f"Java {version} is patched or outside affected ranges"}
+        return {
+            "status": "version",
+            "severity": "CRITICAL",
+            "title": f"OpenJDK {version} is in the Java2Shell affected range (CVE-2026-114938)",
+            "description": (
+                f"The fingerprint reports Java {version}. CVE-2026-114938 "
+                "is an out-of-bounds write in HotSpot's AVX-512 VBMI Base64 "
+                "decoder when malformed padding produces a negative output "
+                "length. Exploitation also requires x86-64 with AVX-512 "
+                "VBMI/BMI2 and C2-compiled Base64.getDecoder() or "
+                "getUrlDecoder() reachable from attacker input. DoS is more "
+                "readily achieved; RCE requires heap grooming. This is a "
+                "version match only."),
+            "evidence": [f"Java version: {version}"],
+            "verification": {
+                "method": "java_version_range",
+                "observed": version,
+                "affected": "17.0.6-<17.0.21.1, 21-<21.0.13.1, 25-<25.0.5.1, 27-<27.0.1.1",
+                "requires": "x86-64 AVX-512 VBMI + C2 Base64 decoder reachability",
+            },
+            "remediation": (
+                "Upgrade to Java 17.0.21.1, 21.0.13.1, 25.0.5.1 or "
+                "27.0.1.1; on x86 deployments -XX:UseAVX=2 avoids the "
+                "AVX-512 decoder path as a temporary mitigation."),
+        }
 
     def _cfg(self) -> dict:
         cfg = self.config.get("modules", {}).get(self.id, {})

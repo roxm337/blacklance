@@ -14,7 +14,11 @@ from state.manager import StateManager
 from tools import external
 from tools.external import (
     checkov_scan,
+    grype_scan,
+    osv_scanner_scan,
     parse_checkov_report,
+    parse_grype_report,
+    parse_osv_scanner_report,
     parse_prowler_report,
     parse_trivy_report,
     prowler_scan,
@@ -240,3 +244,144 @@ def test_module_disabled_skips_before_any_tool(monkeypatch):
     assert status == "skipped"
     assert not any(item["type"] == "prowler"
                    for item in state.evidence["items"])
+
+
+GRYPE = {"matches": [{
+    "vulnerability": {
+        "id": "CVE-2026-4242", "severity": "High",
+        "description": "bad package", "dataSource": "https://example.test/cve",
+        "namespace": "github:language:python", "risk": 0.8,
+        "fix": {"versions": ["2.0.0"], "state": "fixed"},
+    },
+    "matchDetails": [{"type": "exact-direct-match"}],
+    "artifact": {"name": "requests", "version": "1.0.0",
+                 "locations": [{"path": "requirements.txt"}]},
+}]}
+
+OSV_SCANNER = {"results": [{
+    "source": {"path": "/app/package-lock.json", "type": "lockfile"},
+    "packages": [{
+        "package": {"name": "lodash", "version": "4.17.20",
+                    "ecosystem": "npm"},
+        "vulnerabilities": [{
+            "id": "GHSA-test-0001", "aliases": ["CVE-2021-23337"],
+            "summary": "Command injection", "details": "bad lodash",
+            "database_specific": {"severity": "HIGH"},
+            "affected": [{"ranges": [{"events": [{"fixed": "4.17.21"}]}]}],
+        }],
+    }],
+}]}
+
+
+def test_parse_grype_flattens_matches_and_match_type():
+    rows = parse_grype_report(GRYPE)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == "CVE-2026-4242"
+    assert row["severity"] == "HIGH"
+    assert row["package"] == "requests"
+    assert row["installed"] == "1.0.0"
+    assert row["fixed"] == "2.0.0"
+    assert row["target"] == "requirements.txt"
+    assert row["match_type"] == "exact-direct-match"
+    assert parse_grype_report(None) == []
+
+
+def test_parse_osv_scanner_flattens_packages_and_aliases():
+    rows = parse_osv_scanner_report(OSV_SCANNER)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == "GHSA-test-0001"
+    assert row["cve"] == "CVE-2021-23337"
+    assert row["severity"] == "HIGH"
+    assert row["package"] == "lodash"
+    assert row["installed"] == "4.17.20"
+    assert row["fixed"] == "4.17.21"
+    assert row["target"] == "/app/package-lock.json"
+    assert parse_osv_scanner_report({}) == []
+
+
+def test_grype_scan_args_and_report(monkeypatch, tmp_path):
+    calls = []
+
+    async def fake_run(args, timeout=120, stdin_data=""):
+        calls.append(args)
+        Path(args[args.index("--file") + 1]).write_text(
+            json.dumps(GRYPE), encoding="utf-8")
+        return {"stdout": "", "stderr": "", "exit_code": 2, "error": None}
+
+    monkeypatch.setattr(external, "tool_available", lambda name: True)
+    monkeypatch.setattr(external, "run_command", fake_run)
+    result = asyncio.run(grype_scan("requirements.txt",
+                                    output_dir=str(tmp_path)))
+    args = calls[0]
+    assert args[:3] == ["grype", "requirements.txt", "-o"]
+    assert "json" in args and "--file" in args and "--quiet" in args
+    assert len(result["results"]) == 1
+    assert result["results"][0]["id"] == "CVE-2026-4242"
+
+
+def test_osv_scanner_scan_source_args_and_report(monkeypatch, tmp_path):
+    calls = []
+    project = tmp_path / "project"
+    project.mkdir()
+
+    async def fake_run(args, timeout=120, stdin_data=""):
+        calls.append(args)
+        Path(args[args.index("--output-file") + 1]).write_text(
+            json.dumps(OSV_SCANNER), encoding="utf-8")
+        return {"stdout": "", "stderr": "", "exit_code": 1, "error": None}
+
+    monkeypatch.setattr(external, "tool_available", lambda name: True)
+    monkeypatch.setattr(external, "run_command", fake_run)
+    result = asyncio.run(osv_scanner_scan(
+        str(project), output_dir=str(tmp_path)))
+    args = calls[0]
+    assert args[:2] == ["osv-scanner", "scan"]
+    assert "--format" in args and "json" in args
+    assert "-r" in args and str(project) in args
+    assert result["scan_type"] == "source"
+    assert len(result["results"]) == 1
+    assert result["results"][0]["cve"] == "CVE-2021-23337"
+
+
+def test_grype_and_osv_wrappers_missing_tool(monkeypatch, tmp_path):
+    monkeypatch.setattr(external, "tool_available", lambda name: False)
+    assert asyncio.run(grype_scan("x"))["available"] is False
+    assert asyncio.run(osv_scanner_scan(str(tmp_path)))["available"] is False
+
+
+def test_module_runs_grype_and_osv_candidate_only(monkeypatch, tmp_path):
+    target = tmp_path / "requirements.txt"
+    target.write_text("requests==1.0.0", encoding="utf-8")
+    state = _state()
+    module = SuppliedAudit(state, _config(
+        grype_targets=[str(target)], osv_targets=[str(target)]))
+
+    async def fake_grype(target, **kwargs):
+        return {"available": True, "results": parse_grype_report(GRYPE),
+                "report_file": "g.json", "exit_code": 2, "stderr": "",
+                "error": None}
+
+    async def fake_osv(target, **kwargs):
+        return {"available": True, "results": parse_osv_scanner_report(OSV_SCANNER),
+                "report_file": "o.json", "scan_type": "source",
+                "exit_code": 1, "stderr": "", "error": None}
+
+    monkeypatch.setattr(supplied_module, "grype_scan", fake_grype)
+    monkeypatch.setattr(supplied_module, "osv_scanner_scan", fake_osv)
+
+    assert asyncio.run(module.run()) == "done"
+    findings = state.findings["findings"]
+    assert len(findings) == 2
+    assert all(f["confidence"] == "TENTATIVE" for f in findings)
+    assert all(f["verified"] is False for f in findings)
+    assert {f["category"] for f in findings} == {"Vulnerability Scan"}
+    titles = {f["title"] for f in findings}
+    assert any("Grype vulnerability" in title for title in titles)
+    assert any("OSV-Scanner" in title for title in titles)
+    evidence_types = {item["type"] for item in state.evidence["items"]}
+    assert {"grype", "osv_scanner"} <= evidence_types
+    summary = state.get_assets_by_type("supplied_audit")[0]
+    assert summary["attrs"]["grype_targets"] == 1
+    assert summary["attrs"]["osv_targets"] == 1
