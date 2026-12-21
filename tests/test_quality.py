@@ -144,3 +144,6 @@ def test_stored_xss_twin_lab_is_registered():
     assert TWIN_LABS["stored_xss_lab"] == "stored_xss"
     assert TWIN_LABS["causal_lab"] == "auth.jwt.none_alg"
     assert TWIN_LABS["command_injection_lab"] == "command_injection_scan"
+    assert TWIN_LABS["deserialization_lab"] == "deserialization_scan"
+    assert TWIN_LABS["lfi_rce_lab"] == "lfi_rce_scan"
+    assert TWIN_LABS["ssti_rce_lab"] == "ssti_rce_scan"

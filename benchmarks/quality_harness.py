@@ -32,10 +32,13 @@ TWIN_LABS: dict[str, str] = {
     "causal_lab": "auth.jwt.none_alg",
     "command_injection_lab": "command_injection_scan",
     "cspt_lab": "cspt_audit",
+    "deserialization_lab": "deserialization_scan",
+    "lfi_rce_lab": "lfi_rce_scan",
     "mcp_lab": "mcp_audit",
     "orm_lab": "orm_filter_audit",
     "race_lab": "business_logic",
     "schemathesis_lab": "api_workflows",
+    "ssti_rce_lab": "ssti_rce_scan",
     "stored_xss_lab": "stored_xss",
     "websocket_lab": "websocket_audit",
 }

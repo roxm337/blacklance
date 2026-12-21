@@ -899,11 +899,31 @@ modules:
     error_max_points: 0          # points that get the error-probe budget
     waf_adaptive: true           # retry blocked payloads with safe mutations
 
+  ssti_rce_scan:
+    enabled: true
+    max_points: 0  # parameter points probed per run
+    require_identity: false      # true = only run with a verified session
+
+  lfi_rce_scan:
+    enabled: true
+    max_points: 20               # file-like parameter points probed per run
+    log_paths: []                # empty = built-in Apache/nginx log paths
+    require_identity: false      # true = only run with a verified session
+
   command_injection_scan:
     enabled: true
     max_points: 0  # parameter points probed per run
     time_based: true             # blind fallback: sleep payload over control, twice
     sleep_seconds: 6             # delay for the blind timing oracle
+    require_identity: false      # true = only run with a verified session
+
+  deserialization_scan:
+    enabled: true
+    max_points: 0  # discovered serialized-value candidates tested per run
+    fingerprint_params: true     # probe suspicious parameter names
+    max_fingerprint_points: 12   # suspicious points probed per run
+    pickle_rce: true             # escalate pickle sinks with a sleep proof
+    sleep_seconds: 6             # delay for the pickle timing oracle
     require_identity: false      # true = only run with a verified session
 
   nosql_scan:

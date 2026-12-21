@@ -58,7 +58,10 @@ from .sqli_scan import SQLiScan
 from .ssrf_scan import SSRFScan
 from .nosql_scan import NoSQLScan
 from .ssti_scan import SSTIScan
+from .ssti_rce_scan import SSTIRCEScan
+from .lfi_rce_scan import LFIRCEScan
 from .command_injection_scan import CommandInjectionScan
+from .deserialization_scan import DeserializationScan
 from .dom_xss_scan import DomXSSScan
 from .upload_audit import UploadAudit
 from .auth_audit import AuthAudit
@@ -600,8 +603,29 @@ MODULE_REGISTRY = {
         "depends_on": ["parameter_discovery"],
         "active": True,
     },
+    "ssti_rce_scan": {
+        "class": SSTIRCEScan,
+        "stage": 5,
+        "detectability": "high",
+        "depends_on": ["parameter_discovery"],
+        "active": True,
+    },
+    "lfi_rce_scan": {
+        "class": LFIRCEScan,
+        "stage": 5,
+        "detectability": "high",
+        "depends_on": ["parameter_discovery"],
+        "active": True,
+    },
     "command_injection_scan": {
         "class": CommandInjectionScan,
+        "stage": 5,
+        "detectability": "high",
+        "depends_on": ["parameter_discovery"],
+        "active": True,
+    },
+    "deserialization_scan": {
+        "class": DeserializationScan,
         "stage": 5,
         "detectability": "high",
         "depends_on": ["parameter_discovery"],
