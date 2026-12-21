@@ -30,6 +30,7 @@ TWIN_LABS: dict[str, str] = {
     "ai_lab": "ai_conversation_audit",
     "authorization_lab": "idor_differ",
     "causal_lab": "auth.jwt.none_alg",
+    "command_injection_lab": "command_injection_scan",
     "cspt_lab": "cspt_audit",
     "mcp_lab": "mcp_audit",
     "orm_lab": "orm_filter_audit",

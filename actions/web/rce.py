@@ -70,12 +70,89 @@ def _time_payloads(seconds: float) -> list:
 
 
 async def _timed(url: str, param: str, value: str, method: str,
-                 headers: dict, timeout: int = 15) -> tuple:
+                 headers: dict, timeout: int = 15,
+                 identity: str | None = None) -> tuple:
     start = time.monotonic()
-    raw = await curl(dedupe_param(url, param, value), method=method,
-                     headers=headers, output="full", follow_redirects=False,
-                     timeout=timeout)
+    kwargs = {"method": method, "headers": headers, "output": "full",
+              "follow_redirects": False, "timeout": timeout}
+    if identity:
+        kwargs["identity"] = identity
+    raw = await curl(dedupe_param(url, param, value), **kwargs)
     return time.monotonic() - start, raw
+
+
+async def probe_cmd_injection(fetch, *, sleep_seconds: float = 6,
+                              time_based: bool = True) -> dict:
+    """Run the command-injection oracles over a caller-supplied fetcher.
+
+    `fetch(value, timeout=15)` must return ``(elapsed_seconds, raw)`` where
+    `raw` is the `curl` result dict. The action and the stage module share
+    this function so a query parameter, a path placeholder and a JSON body
+    are judged by exactly the same proof rules.
+
+    Output-based proof: the target computes an arithmetic challenge and the
+    product appears without the operands. Time-based proof: a sleep payload
+    costs at least 60% of its own delay over a control, twice.
+    """
+    _elapsed, baseline = await fetch("bhs-baseline", timeout=15)
+    if not baseline.get("status"):
+        return {"confirmed": False, "confidence": "TENTATIVE",
+                "error": "baseline request failed; injection not tested"}
+
+    a, b, expected = _challenge()
+    baseline_body = _body(baseline)
+    for label, payload in _shell_payloads(a, b):
+        _elapsed, raw = await fetch(payload, timeout=15)
+        if str(expected) in baseline_body:
+            continue
+        if _computed(_body(raw), expected, a, b):
+            _elapsed2, again = await fetch(payload, timeout=15)
+            if not _computed(_body(again), expected, a, b):
+                continue
+            return {
+                "confirmed": True,
+                "confidence": "CONFIRMED",
+                "data": {"technique": "output", "separator": label,
+                         "payload": payload, "computed": expected,
+                         "status": _status(raw)},
+                "evidence": {
+                    "action": "web.cmd_injection",
+                    "technique": "output-based",
+                    "separator": label,
+                    "proof": f"shell computed {a}*{b}={expected}",
+                },
+            }
+
+    if time_based:
+        seconds = float(sleep_seconds or 6)
+        threshold = max(0.02, seconds * 0.6)
+        control, _ = await fetch("bhs-sleep-control",
+                                 timeout=int(seconds) + 15)
+        for label, payload in _time_payloads(seconds):
+            first, _raw = await fetch(payload, timeout=int(seconds) + 15)
+            if first - control < threshold:
+                continue
+            second, _raw2 = await fetch(payload, timeout=int(seconds) + 15)
+            if second - control < threshold:
+                continue
+            return {
+                "confirmed": True,
+                "confidence": "CONFIRMED",
+                "data": {"technique": "time", "separator": label,
+                         "payload": payload,
+                         "control_seconds": round(control, 2),
+                         "probe_seconds": [round(first, 2),
+                                           round(second, 2)]},
+                "evidence": {
+                    "action": "web.cmd_injection",
+                    "technique": "time-based blind",
+                    "delay_seconds": round(min(first, second) - control, 2),
+                },
+            }
+
+    return {"confirmed": False, "confidence": "TENTATIVE",
+            "error": ("no command execution confirmed (output and timing "
+                      "oracles both negative)")}
 
 
 @action(
@@ -100,68 +177,30 @@ async def cmd_injection(ctx: ActionContext) -> ActionResult:
         return ActionResult(False, error="url and param are required")
     method = str(ctx.params.get("method") or "GET").upper()
     headers = session_headers(ctx)
+    identity = str(ctx.params.get("identity") or "").strip() or None
+    time_based = ctx.params.get("time_based", True) is not False
+    sleep_seconds = float(ctx.params.get("sleep_seconds") or 6)
 
-    baseline = await curl(dedupe_param(url, param, "bhs-baseline"),
-                          method=method, headers=headers, output="full",
-                          follow_redirects=False)
-    if not baseline.get("status"):
-        return ActionResult(
-            False, confidence="TENTATIVE",
-            error="baseline request failed; injection not tested")
+    async def fetch(value: str, timeout: int = 15):
+        start = time.monotonic()
+        kwargs = {"method": method, "headers": headers, "output": "full",
+                  "follow_redirects": False, "timeout": timeout}
+        if identity:
+            kwargs["identity"] = identity
+        raw = await curl(dedupe_param(url, param, value), **kwargs)
+        return time.monotonic() - start, raw
 
-    a, b, expected = _challenge()
-    for label, payload in _shell_payloads(a, b):
-        raw = await curl(dedupe_param(url, param, payload), method=method,
-                         headers=headers, output="full",
-                         follow_redirects=False)
-        if str(expected) in _body(baseline):
-            continue
-        if _computed(_body(raw), expected, a, b):
-            again = await curl(dedupe_param(url, param, payload),
-                               method=method, headers=headers, output="full",
-                               follow_redirects=False)
-            if not _computed(_body(again), expected, a, b):
-                continue
-            return ActionResult(
-                True, confidence="CONFIRMED",
-                data={"url": url, "param": param, "technique": "output",
-                      "separator": label, "payload": payload,
-                      "computed": expected, "status": _status(raw)},
-                evidence={"action": "web.cmd_injection",
-                          "technique": "output-based",
-                          "separator": label,
-                          "proof": f"shell computed {a}*{b}={expected}"},
-            )
-
-    # Time-based blind: a sleep payload is only evidence when the endpoint is
-    # otherwise fast and the delay reproduces. Two slow probes, one control.
-    seconds = float(ctx.params.get("sleep_seconds") or 6)
-    threshold = max(0.02, seconds * 0.6)
-    control, _ = await _timed(url, param, "bhs-sleep-control", method, headers,
-                              timeout=int(seconds) + 15)
-    for label, payload in _time_payloads(seconds):
-        first, _raw = await _timed(url, param, payload, method, headers,
-                                   timeout=int(seconds) + 15)
-        if first - control < threshold:
-            continue
-        second, _raw2 = await _timed(url, param, payload, method, headers,
-                                     timeout=int(seconds) + 15)
-        if second - control < threshold:
-            continue
-        return ActionResult(
-            True, confidence="CONFIRMED",
-            data={"url": url, "param": param, "technique": "time",
-                  "separator": label, "payload": payload,
-                  "control_seconds": round(control, 2),
-                  "probe_seconds": [round(first, 2), round(second, 2)]},
-            evidence={"action": "web.cmd_injection",
-                      "technique": "time-based blind",
-                      "delay_seconds": round(min(first, second) - control, 2)},
-        )
-
+    outcome = await probe_cmd_injection(
+        fetch, sleep_seconds=sleep_seconds, time_based=time_based)
+    if not outcome.get("confirmed"):
+        return ActionResult(False, confidence=outcome.get("confidence",
+                                                         "TENTATIVE"),
+                            error=outcome.get("error"))
     return ActionResult(
-        False, confidence="TENTATIVE",
-        error="no command execution confirmed (output and timing oracles both negative)")
+        True, confidence=outcome["confidence"],
+        data={"url": url, "param": param, **outcome["data"]},
+        evidence=outcome["evidence"],
+    )
 
 
 # ── SSTI → code execution ────────────────────────────────────────────────

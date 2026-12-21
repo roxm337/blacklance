@@ -899,6 +899,13 @@ modules:
     error_max_points: 0          # points that get the error-probe budget
     waf_adaptive: true           # retry blocked payloads with safe mutations
 
+  command_injection_scan:
+    enabled: true
+    max_points: 0  # parameter points probed per run
+    time_based: true             # blind fallback: sleep payload over control, twice
+    sleep_seconds: 6             # delay for the blind timing oracle
+    require_identity: false      # true = only run with a verified session
+
   nosql_scan:
     max_points: 0  # NoSQL-injection points probed per run
 

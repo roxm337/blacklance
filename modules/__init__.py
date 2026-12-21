@@ -58,6 +58,7 @@ from .sqli_scan import SQLiScan
 from .ssrf_scan import SSRFScan
 from .nosql_scan import NoSQLScan
 from .ssti_scan import SSTIScan
+from .command_injection_scan import CommandInjectionScan
 from .dom_xss_scan import DomXSSScan
 from .upload_audit import UploadAudit
 from .auth_audit import AuthAudit
@@ -596,6 +597,13 @@ MODULE_REGISTRY = {
         "class": SSTIScan,
         "stage": 5,
         "detectability": "medium",
+        "depends_on": ["parameter_discovery"],
+        "active": True,
+    },
+    "command_injection_scan": {
+        "class": CommandInjectionScan,
+        "stage": 5,
+        "detectability": "high",
         "depends_on": ["parameter_discovery"],
         "active": True,
     },
